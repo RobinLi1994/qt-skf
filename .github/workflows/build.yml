@@ -1,0 +1,83 @@
+name: Build & Test
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+env:
+  QT_VERSION: "6.10.2"
+  BUILD_TYPE: Release
+
+jobs:
+  # ==============================================================================
+  # macOS 构建
+  # ==============================================================================
+  build-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: "qthttpserver qtwebsockets"
+
+      - name: Configure
+        run: |
+          cmake -B build \
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }} \
+            -DCMAKE_EXPORT_COMPILE_COMMANDS=ON
+
+      - name: Build
+        run: cmake --build build -j$(sysctl -n hw.ncpu)
+
+      - name: Test
+        run: cd build && ctest --output-on-failure -j$(sysctl -n hw.ncpu)
+
+      - name: Package
+        run: bash scripts/package_mac.sh
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wekey-skf-macos
+          path: wekey-skf.dmg
+          if-no-files-found: warn
+
+  # ==============================================================================
+  # Windows 构建
+  # ==============================================================================
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: "qthttpserver qtwebsockets"
+
+      - name: Configure
+        run: |
+          cmake -B build `
+            -DCMAKE_BUILD_TYPE=${{ env.BUILD_TYPE }}
+
+      - name: Build
+        run: cmake --build build --config ${{ env.BUILD_TYPE }} -j $env:NUMBER_OF_PROCESSORS
+
+      - name: Test
+        run: cd build && ctest --output-on-failure --build-config ${{ env.BUILD_TYPE }} -j $env:NUMBER_OF_PROCESSORS
+
+      - name: Package
+        run: powershell -ExecutionPolicy Bypass -File scripts/package_win.ps1
+
+      - name: Upload Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: wekey-skf-windows
+          path: wekey-skf-win.zip
+          if-no-files-found: warn
