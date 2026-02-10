@@ -5,6 +5,7 @@
 
 #include "HttpServer.h"
 
+#include <QHttpHeaders>
 #include <QHttpServerRequest>
 #include <QHttpServerResponder>
 #include <QTcpServer>
@@ -77,6 +78,21 @@ void HttpServer::setRouter(ApiRouter* router) {
     router_ = router;
 
     server_->setMissingHandler(this, [this](const QHttpServerRequest& req, QHttpServerResponder& responder) {
+        // 构建 CORS 响应头
+        QHttpHeaders corsHeaders;
+        corsHeaders.append(QHttpHeaders::WellKnownHeader::AccessControlAllowOrigin, "*");
+        corsHeaders.append(QHttpHeaders::WellKnownHeader::AccessControlAllowMethods,
+                           "GET, POST, PUT, DELETE, PATCH, OPTIONS");
+        corsHeaders.append(QHttpHeaders::WellKnownHeader::AccessControlAllowHeaders,
+                           "Content-Type, Authorization, X-Requested-With");
+        corsHeaders.append(QHttpHeaders::WellKnownHeader::AccessControlMaxAge, "86400");
+
+        // OPTIONS 预检请求直接返回 204
+        if (req.method() == QHttpServerRequest::Method::Options) {
+            responder.write(corsHeaders, QHttpServerResponder::StatusCode::NoContent);
+            return;
+        }
+
         // Convert QHttpServerRequest to our HttpRequest
         HttpRequest httpReq;
         httpReq.path = req.url().path();
@@ -110,11 +126,12 @@ void HttpServer::setRouter(ApiRouter* router) {
         // Route and get response
         auto httpResp = router_->handleRequest(httpReq);
 
-        // Write response
+        // Write response with CORS headers
         QByteArray body = httpResp.body.toUtf8();
-        QByteArray contentType = "application/json; charset=utf-8";
+        corsHeaders.append(QHttpHeaders::WellKnownHeader::ContentType,
+                           "application/json; charset=utf-8");
         auto status = static_cast<QHttpServerResponder::StatusCode>(httpResp.statusCode);
-        responder.write(body, contentType, status);
+        responder.write(body, corsHeaders, status);
     });
 }
 
