@@ -405,6 +405,12 @@ function(add_gui_test TEST_NAME)
         ${CMAKE_SOURCE_DIR}/tests
     )
 
+    # 关闭 ElaWidgetTools 的警告,避免第三方库警告导致编译失败
+    target_compile_options(${TEST_TARGET} PRIVATE
+        -Wno-error=extra-semi
+        -Wno-extra-semi
+    )
+
     add_test(NAME ${TEST_NAME} COMMAND ${TEST_TARGET})
 
     set_tests_properties(${TEST_NAME} PROPERTIES
