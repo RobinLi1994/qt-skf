@@ -5,26 +5,27 @@
 
 #pragma once
 
-#include <QGroupBox>
-#include <QLabel>
 #include <QList>
-#include <QPushButton>
 #include <QTableWidget>
-#include <QWidget>
+
+#include <ElaPushButton.h>
+#include <ElaScrollPage.h>
+#include <ElaScrollPageArea.h>
+#include <ElaText.h>
 
 #include "plugin/interface/PluginTypes.h"
 
 namespace wekey {
 
-class DevicePage : public QWidget {
+class DevicePage : public ElaScrollPage {
     Q_OBJECT
 
 public:
     explicit DevicePage(QWidget* parent = nullptr);
 
     QTableWidget* table() const;
-    QPushButton* refreshButton() const;
-    QGroupBox* detailsGroup() const;
+    ElaPushButton* refreshButton() const;
+    ElaScrollPageArea* detailsGroup() const;
 
     void refreshTable();
 
@@ -36,12 +37,12 @@ private:
     void updateDetails(int row);
 
     QTableWidget* table_ = nullptr;
-    QPushButton* refreshButton_ = nullptr;
-    QGroupBox* detailsGroup_ = nullptr;
+    ElaPushButton* refreshButton_ = nullptr;
+    ElaScrollPageArea* detailsGroup_ = nullptr;
 
-    QLabel* manufacturerValue_ = nullptr;
-    QLabel* hwVersionValue_ = nullptr;
-    QLabel* fwVersionValue_ = nullptr;
+    ElaText* manufacturerValue_ = nullptr;
+    ElaText* hwVersionValue_ = nullptr;
+    ElaText* fwVersionValue_ = nullptr;
 
     QList<DeviceInfo> devices_;
     bool refreshing_ = false;

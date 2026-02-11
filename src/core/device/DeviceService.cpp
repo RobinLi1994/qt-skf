@@ -20,14 +20,14 @@ DeviceService::~DeviceService() {
     stopDeviceMonitor();
 }
 
-Result<QList<DeviceInfo>> DeviceService::enumDevices(bool login) {
+Result<QList<DeviceInfo>> DeviceService::enumDevices(bool login, bool emitSignals) {
     auto* plugin = PluginManager::instance().activePlugin();
     if (!plugin) {
         return Result<QList<DeviceInfo>>::err(
             Error(Error::NoActiveModule, "No active plugin", "DeviceService::enumDevices"));
     }
     auto result = plugin->enumDevices(login);
-    if (result.isOk()) {
+    if (result.isOk() && emitSignals) {
         emit deviceListChanged();
     }
     return result;

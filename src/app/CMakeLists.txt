@@ -39,6 +39,11 @@ target_link_libraries(wekey-skf PRIVATE
     wekey_gui
 )
 
+# ElaWidgetTools 头文件中的宏会产生多余分号警告
+target_compile_options(wekey-skf PRIVATE
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-extra-semi>
+)
+
 # 拷贝内置 SKF 库到构建目录
 if(APPLE)
     set(BUILTIN_SKF_SRC "${CMAKE_SOURCE_DIR}/resources/lib/mac/libgm3000.dylib")

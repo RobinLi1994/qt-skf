@@ -5,35 +5,35 @@
 
 #pragma once
 
-#include <QComboBox>
-#include <QLineEdit>
-#include <QPushButton>
-#include <QTableView>
-#include <QWidget>
+#include <ElaComboBox.h>
+#include <ElaLineEdit.h>
+#include <ElaPushButton.h>
+#include <ElaScrollPage.h>
+#include <ElaTableView.h>
 
 #include "log/LogModel.h"
 
 namespace wekey {
 
-class LogPage : public QWidget {
+class LogPage : public ElaScrollPage {
     Q_OBJECT
 
 public:
     explicit LogPage(QWidget* parent = nullptr);
 
-    QLineEdit* searchEdit() const;
-    QComboBox* levelCombo() const;
-    QPushButton* clearButton() const;
-    QTableView* tableView() const;
+    ElaLineEdit* searchEdit() const;
+    ElaComboBox* levelCombo() const;
+    ElaPushButton* clearButton() const;
+    ElaTableView* tableView() const;
     LogModel* logModel() const;
 
 private:
     void setupUi();
 
-    QLineEdit* searchEdit_ = nullptr;
-    QComboBox* levelCombo_ = nullptr;
-    QPushButton* clearButton_ = nullptr;
-    QTableView* tableView_ = nullptr;
+    ElaLineEdit* searchEdit_ = nullptr;
+    ElaComboBox* levelCombo_ = nullptr;
+    ElaPushButton* clearButton_ = nullptr;
+    ElaTableView* tableView_ = nullptr;
     LogModel* logModel_ = nullptr;
 };
 

@@ -44,7 +44,7 @@ Result<void> AppService::deleteApp(const QString& devName, const QString& appNam
 }
 
 Result<void> AppService::login(const QString& devName, const QString& appName, const QString& role,
-                                const QString& pin) {
+                                const QString& pin, bool emitSignals) {
     auto* plugin = PluginManager::instance().activePlugin();
     if (!plugin) {
         return Result<void>::err(
@@ -53,28 +53,32 @@ Result<void> AppService::login(const QString& devName, const QString& appName, c
 
     auto result = plugin->openApp(devName, appName, role, pin);
     if (result.isOk()) {
-        emit loginStateChanged(devName, appName, true);
+        if (emitSignals) {
+            emit loginStateChanged(devName, appName, true);
+        }
     } else {
         auto code = result.error().code();
         if (code == Error::SkfPinIncorrect) {
             auto retryResult = plugin->getRetryCount(devName, appName, role);
             int retryCount = retryResult.isOk() ? retryResult.value() : -1;
-            emit pinError(devName, appName, retryCount);
-        } else if (code == Error::SkfPinLocked) {
+            if (emitSignals) {
+                emit pinError(devName, appName, retryCount);
+            }
+        } else if (code == Error::SkfPinLocked && emitSignals) {
             emit pinLocked(devName, appName);
         }
     }
     return result;
 }
 
-Result<void> AppService::logout(const QString& devName, const QString& appName) {
+Result<void> AppService::logout(const QString& devName, const QString& appName, bool emitSignals) {
     auto* plugin = PluginManager::instance().activePlugin();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "No active plugin", "AppService::logout"));
     }
     auto result = plugin->closeApp(devName, appName);
-    if (result.isOk()) {
+    if (result.isOk() && emitSignals) {
         emit loginStateChanged(devName, appName, false);
     }
     return result;

@@ -6,8 +6,9 @@
 #pragma once
 
 #include <QDialog>
-#include <QPushButton>
 #include <QTextEdit>
+
+#include <ElaPushButton.h>
 
 namespace wekey {
 
@@ -18,7 +19,7 @@ public:
     explicit ImportCertDialog(QWidget* parent = nullptr);
 
     QTextEdit* certEdit() const;
-    QPushButton* browseButton() const;
+    ElaPushButton* browseButton() const;
 
     QString certPem() const;
 
@@ -26,7 +27,7 @@ private:
     void setupUi();
 
     QTextEdit* certEdit_ = nullptr;
-    QPushButton* browseButton_ = nullptr;
+    ElaPushButton* browseButton_ = nullptr;
 };
 
 }  // namespace wekey

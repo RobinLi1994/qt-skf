@@ -9,17 +9,22 @@
 #include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QLabel>
-#include <QPushButton>
 #include <QVBoxLayout>
 
+#include <ElaPushButton.h>
+#include <ElaScrollPageArea.h>
+#include <ElaText.h>
+
+#include "gui/UiHelper.h"
 #include "config/Config.h"
 #include "gui/dialogs/MessageBox.h"
 #include "plugin/PluginManager.h"
 
 namespace wekey {
 
-ModulePage::ModulePage(QWidget* parent) : QWidget(parent) {
+ModulePage::ModulePage(QWidget* parent) : ElaScrollPage(parent) {
+    setWindowTitle("模块管理");
+    setTitleVisible(false);
     setupUi();
     connectSignals();
     refreshTable();
@@ -27,35 +32,44 @@ ModulePage::ModulePage(QWidget* parent) : QWidget(parent) {
 
 QTableWidget* ModulePage::table() const { return table_; }
 
-QPushButton* ModulePage::addButton() const { return addButton_; }
+ElaPushButton* ModulePage::addButton() const { return addButton_; }
 
 void ModulePage::setupUi() {
-    auto* layout = new QVBoxLayout(this);
+    // 按钮区域（用 ElaScrollPageArea 包裹）
+    auto* buttonArea = new ElaScrollPageArea(this);
+    UiHelper::styleCard(buttonArea);
+    auto* buttonLayout = new QHBoxLayout(buttonArea);
+    auto* descText = new ElaText("管理 SKF 驱动模块的加载、激活和删除", this);
+    descText->setTextStyle(ElaTextType::Body);
+    descText->setWordWrap(false);
+    buttonLayout->addWidget(descText);
+    buttonLayout->addStretch();
+    addButton_ = new ElaPushButton("添加模块", this);
+    UiHelper::stylePrimaryButton(addButton_);
+    buttonLayout->addWidget(addButton_);
 
-    auto* titleLabel = new QLabel("驱动模块管理");
-    titleLabel->setObjectName("pageTitle");
-    layout->addWidget(titleLabel);
-
-    addButton_ = new QPushButton("+ 添加模块");
-    addButton_->setObjectName("primaryButton");
-    layout->addWidget(addButton_, 0, Qt::AlignLeft);
-
-    table_ = new QTableWidget(0, 4);
+    // 表格
+    table_ = new QTableWidget(0, 4, this);
     table_->setHorizontalHeaderLabels({"名称", "路径", "状态", "操作"});
-    table_->verticalHeader()->setVisible(false);
-    table_->verticalHeader()->setDefaultSectionSize(36);
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
-    table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Interactive);
     table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
-    table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    layout->addWidget(table_);
+    UiHelper::styleTable(table_);
+
+    // 组装到中心区域
+    auto* centralWidget = new QWidget(this);
+    auto* centerLayout = new QVBoxLayout(centralWidget);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    centerLayout->setSpacing(UiHelper::kSpaceMD);
+    centerLayout->addWidget(buttonArea);
+    centerLayout->addWidget(table_, 1);
+    addCentralWidget(centralWidget, true, true, 0);
 }
 
 void ModulePage::connectSignals() {
     auto& pm = PluginManager::instance();
-    connect(addButton_, &QPushButton::clicked, this, &ModulePage::onAddModule);
+    connect(addButton_, &ElaPushButton::clicked, this, &ModulePage::onAddModule);
     connect(&pm, &PluginManager::pluginRegistered, this, &ModulePage::refreshTable);
     connect(&pm, &PluginManager::pluginUnregistered, this, &ModulePage::refreshTable);
     connect(&pm, &PluginManager::activePluginChanged, this, &ModulePage::refreshTable);
@@ -98,7 +112,11 @@ void ModulePage::refreshTable() {
         table_->setItem(row, 1, new QTableWidgetItem(pm.getPluginPath(name)));
 
         bool isActive = (name == activeName);
-        table_->setItem(row, 2, new QTableWidgetItem(isActive ? "已激活" : "未激活"));
+        // 状态列用 Ant Design Tag 样式
+        auto* statusTag = isActive
+            ? UiHelper::createSuccessTag("已激活")
+            : UiHelper::createDefaultTag("未激活");
+        table_->setCellWidget(row, 2, statusTag);
 
         // 操作列
         auto* actionWidget = new QWidget();
@@ -106,17 +124,17 @@ void ModulePage::refreshTable() {
         actionLayout->setContentsMargins(2, 2, 2, 2);
 
         if (!isActive) {
-            auto* activateBtn = new QPushButton("激活");
-            activateBtn->setObjectName("activateButton");
-            connect(activateBtn, &QPushButton::clicked, this, [this, name]() {
+            auto* activateBtn = new ElaPushButton("激活");
+            UiHelper::styleLinkButton(activateBtn);
+            connect(activateBtn, &ElaPushButton::clicked, this, [this, name]() {
                 onActivateModule(name);
             });
             actionLayout->addWidget(activateBtn);
         }
 
-        auto* deleteBtn = new QPushButton("删除");
-        deleteBtn->setObjectName("deleteButton");
-        connect(deleteBtn, &QPushButton::clicked, this, [this, name]() {
+        auto* deleteBtn = new ElaPushButton("删除");
+        UiHelper::styleDangerLinkButton(deleteBtn);
+        connect(deleteBtn, &ElaPushButton::clicked, this, [this, name]() {
             onDeleteModule(name);
         });
         actionLayout->addWidget(deleteBtn);

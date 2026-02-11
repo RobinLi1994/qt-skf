@@ -7,15 +7,21 @@
 
 #include <QFile>
 #include <QFileDialog>
+#include <QDialog>
+#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QLabel>
-#include <QLineEdit>
-#include <QMessageBox>
-#include <QPushButton>
 #include <QVBoxLayout>
 
+#include <ElaComboBox.h>
+#include <ElaContentDialog.h>
+#include <ElaLineEdit.h>
+#include <ElaPushButton.h>
+#include <ElaScrollPageArea.h>
+#include <ElaText.h>
+
+#include "gui/UiHelper.h"
 #include "core/application/AppService.h"
 #include "core/container/ContainerService.h"
 #include "core/crypto/CertService.h"
@@ -27,64 +33,78 @@
 
 namespace wekey {
 
-ContainerPage::ContainerPage(QWidget* parent) : QWidget(parent) {
+ContainerPage::ContainerPage(QWidget* parent) : ElaScrollPage(parent) {
+    setWindowTitle("容器管理");
+    setTitleVisible(false);
     setupUi();
     connectSignals();
     refreshDevices();
 }
 
-QComboBox* ContainerPage::deviceCombo() const { return deviceCombo_; }
+ElaComboBox* ContainerPage::deviceCombo() const { return deviceCombo_; }
 
-QComboBox* ContainerPage::appCombo() const { return appCombo_; }
+ElaComboBox* ContainerPage::appCombo() const { return appCombo_; }
 
 QTableWidget* ContainerPage::table() const { return table_; }
 
-QPushButton* ContainerPage::createButton() const { return createButton_; }
+ElaPushButton* ContainerPage::createButton() const { return createButton_; }
 
 QString ContainerPage::currentDevice() const { return deviceCombo_->currentText(); }
 
 QString ContainerPage::currentApp() const { return appCombo_->currentText(); }
 
 void ContainerPage::setupUi() {
-    auto* layout = new QVBoxLayout(this);
+    // 筛选区域
+    auto* filterArea = new ElaScrollPageArea(this);
+    UiHelper::styleCard(filterArea);
+    auto* filterLayout = new QHBoxLayout(filterArea);
+    auto* devLabel = new ElaText("设备:", this);
+    devLabel->setTextStyle(ElaTextType::Body);
+    filterLayout->addWidget(devLabel);
+    deviceCombo_ = new ElaComboBox(this);
+    UiHelper::styleComboBox(deviceCombo_);
+    deviceCombo_->setMinimumWidth(160);
+    deviceCombo_->setMaximumWidth(260);
+    filterLayout->addWidget(deviceCombo_);
+    auto* appLabel = new ElaText("应用:", this);
+    appLabel->setTextStyle(ElaTextType::Body);
+    filterLayout->addWidget(appLabel);
+    appCombo_ = new ElaComboBox(this);
+    UiHelper::styleComboBox(appCombo_);
+    appCombo_->setMinimumWidth(120);
+    appCombo_->setMaximumWidth(200);
+    filterLayout->addWidget(appCombo_);
+    filterLayout->addStretch();
+    createButton_ = new ElaPushButton("创建容器", this);
+    UiHelper::stylePrimaryButton(createButton_);
+    filterLayout->addWidget(createButton_);
 
-    auto* titleLabel = new QLabel("容器管理");
-    titleLabel->setObjectName("pageTitle");
-    layout->addWidget(titleLabel);
-
-    auto* filterLayout = new QHBoxLayout;
-    filterLayout->addWidget(new QLabel("设备:"));
-    deviceCombo_ = new QComboBox;
-    filterLayout->addWidget(deviceCombo_, 1);
-    filterLayout->addWidget(new QLabel("应用:"));
-    appCombo_ = new QComboBox;
-    filterLayout->addWidget(appCombo_, 1);
-    layout->addLayout(filterLayout);
-
-    createButton_ = new QPushButton("+ 创建容器");
-    createButton_->setObjectName("primaryButton");
-    layout->addWidget(createButton_, 0, Qt::AlignLeft);
-
-    table_ = new QTableWidget(0, 5);
+    // 表格
+    table_ = new QTableWidget(0, 5, this);
     table_->setHorizontalHeaderLabels({"容器名称", "密钥类型", "密钥状态", "证书状态", "操作"});
-    table_->verticalHeader()->setVisible(false);
-    table_->verticalHeader()->setDefaultSectionSize(36);
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Stretch);
-    table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    layout->addWidget(table_);
+    UiHelper::styleTable(table_);
+
+    // 组装到中心区域
+    auto* centralWidget = new QWidget(this);
+    auto* centerLayout = new QVBoxLayout(centralWidget);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    centerLayout->setSpacing(UiHelper::kSpaceMD);
+    centerLayout->addWidget(filterArea);
+    centerLayout->addWidget(table_, 1);
+    addCentralWidget(centralWidget, true, true, 0);
 }
 
 void ContainerPage::connectSignals() {
-    connect(createButton_, &QPushButton::clicked, this, &ContainerPage::onCreateContainer);
-    connect(deviceCombo_, &QComboBox::currentTextChanged, this, [this]() {
+    connect(createButton_, &ElaPushButton::clicked, this, &ContainerPage::onCreateContainer);
+    connect(deviceCombo_, &ElaComboBox::currentTextChanged, this, [this]() {
         refreshApps();
     });
-    connect(appCombo_, &QComboBox::currentTextChanged, this, [this]() {
+    connect(appCombo_, &ElaComboBox::currentTextChanged, this, [this]() {
         refreshContainers();
     });
 
@@ -179,35 +199,42 @@ void ContainerPage::refreshContainers() {
             case ContainerInfo::KeyType::RSA: keyTypeStr = "RSA"; break;
             default: keyTypeStr = "未知"; break;
         }
-        table_->setItem(row, 1, new QTableWidgetItem(keyTypeStr));
-        table_->setItem(row, 2, new QTableWidgetItem(c.keyGenerated ? "已生成" : "未生成"));
-        table_->setItem(row, 3, new QTableWidgetItem(c.certImported ? "已导入" : "未导入"));
+        // 密钥类型用信息 Tag
+        table_->setCellWidget(row, 1, UiHelper::createInfoTag(keyTypeStr));
+        // 密钥状态用 Tag
+        table_->setCellWidget(row, 2, c.keyGenerated
+            ? UiHelper::createSuccessTag("已生成")
+            : UiHelper::createDefaultTag("未生成"));
+        // 证书状态用 Tag
+        table_->setCellWidget(row, 3, c.certImported
+            ? UiHelper::createSuccessTag("已导入")
+            : UiHelper::createDefaultTag("未导入"));
 
         auto* actionWidget = new QWidget();
         auto* actionLayout = new QHBoxLayout(actionWidget);
         actionLayout->setContentsMargins(2, 2, 2, 2);
 
-        auto* genCsrBtn = new QPushButton("生成CSR");
-        genCsrBtn->setObjectName("genCsrButton");
-        connect(genCsrBtn, &QPushButton::clicked, this,
+        auto* genCsrBtn = new ElaPushButton("生成CSR");
+        UiHelper::styleLinkButton(genCsrBtn);
+        connect(genCsrBtn, &ElaPushButton::clicked, this,
                 [this, d = devName, a = appName, cn = c.containerName]() { onGenCsr(d, a, cn); });
         actionLayout->addWidget(genCsrBtn);
 
-        auto* importCertBtn = new QPushButton("导入证书");
-        importCertBtn->setObjectName("importCertButton");
-        connect(importCertBtn, &QPushButton::clicked, this,
+        auto* importCertBtn = new ElaPushButton("导入证书");
+        UiHelper::styleLinkButton(importCertBtn);
+        connect(importCertBtn, &ElaPushButton::clicked, this,
                 [this, d = devName, a = appName, cn = c.containerName]() { onImportCert(d, a, cn); });
         actionLayout->addWidget(importCertBtn);
 
-        auto* exportCertBtn = new QPushButton("导出证书");
-        exportCertBtn->setObjectName("exportCertButton");
-        connect(exportCertBtn, &QPushButton::clicked, this,
+        auto* exportCertBtn = new ElaPushButton("导出证书");
+        UiHelper::styleLinkButton(exportCertBtn);
+        connect(exportCertBtn, &ElaPushButton::clicked, this,
                 [this, d = devName, a = appName, cn = c.containerName]() { onExportCert(d, a, cn); });
         actionLayout->addWidget(exportCertBtn);
 
-        auto* deleteBtn = new QPushButton("删除");
-        deleteBtn->setObjectName("deleteButton");
-        connect(deleteBtn, &QPushButton::clicked, this,
+        auto* deleteBtn = new ElaPushButton("删除");
+        UiHelper::styleDangerLinkButton(deleteBtn);
+        connect(deleteBtn, &ElaPushButton::clicked, this,
                 [this, d = devName, a = appName, cn = c.containerName]() { onDeleteContainer(d, a, cn); });
         actionLayout->addWidget(deleteBtn);
 
@@ -225,12 +252,29 @@ void ContainerPage::onCreateContainer() {
         return;
     }
 
-    bool ok = false;
-    QString name = QInputDialog::getText(this, "创建容器", "容器名称:",
-                                         QLineEdit::Normal, QString(), &ok);
-    if (!ok || name.isEmpty()) {
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("创建容器");
+    dialog->setMinimumWidth(300);
+    auto* dlgLayout = new QVBoxLayout(dialog);
+    auto* nameEdit = new ElaLineEdit(dialog);
+    nameEdit->setPlaceholderText("请输入容器名称");
+    dlgLayout->addWidget(nameEdit);
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    auto* cancelBtn = new ElaPushButton("取消", dialog);
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    btnLayout->addWidget(cancelBtn);
+    btnLayout->addWidget(okBtn);
+    dlgLayout->addLayout(btnLayout);
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
+
+    if (dialog->exec() != QDialog::Accepted || nameEdit->text().isEmpty()) {
+        dialog->deleteLater();
         return;
     }
+    QString name = nameEdit->text();
+    dialog->deleteLater();
 
     auto result = ContainerService::instance().createContainer(devName, appName, name);
     if (!result.isOk()) {
@@ -242,18 +286,22 @@ void ContainerPage::onCreateContainer() {
 
 void ContainerPage::onDeleteContainer(const QString& devName, const QString& appName,
                                        const QString& containerName) {
-    auto reply = QMessageBox::question(this, "确认删除",
-                                       QString("确定要删除容器 \"%1\" 吗?").arg(containerName));
-    if (reply != QMessageBox::Yes) {
-        return;
-    }
+    auto* confirmDialog = new ElaContentDialog(this);
+    confirmDialog->setLeftButtonText("取消");
+    confirmDialog->setMiddleButtonText("");
+    confirmDialog->setRightButtonText("删除");
 
-    auto result = ContainerService::instance().deleteContainer(devName, appName, containerName);
-    if (!result.isOk()) {
-        MessageBox::error(this, "删除容器失败", result.error());
-    } else {
-        refreshContainers();
-    }
+    connect(confirmDialog, &ElaContentDialog::rightButtonClicked, this,
+            [this, devName, appName, containerName]() {
+                auto result = ContainerService::instance().deleteContainer(devName, appName, containerName);
+                if (!result.isOk()) {
+                    MessageBox::error(this, "删除容器失败", result.error());
+                } else {
+                    refreshContainers();
+                }
+            });
+
+    confirmDialog->exec();
 }
 
 void ContainerPage::onGenCsr(const QString& devName, const QString& appName,

@@ -5,22 +5,27 @@
 
 #include "CsrDialog.h"
 
-#include <QDialogButtonBox>
 #include <QFormLayout>
-#include <QPushButton>
+#include <QHBoxLayout>
 #include <QVBoxLayout>
 
+#include <ElaCheckBox.h>
+#include <ElaComboBox.h>
+#include <ElaLineEdit.h>
+#include <ElaPushButton.h>
+
+#include "gui/UiHelper.h"
 #include "config/Config.h"
 
 namespace wekey {
 
 CsrDialog::CsrDialog(QWidget* parent) : QDialog(parent) { setupUi(); }
 
-QComboBox* CsrDialog::keyTypeCombo() const { return keyTypeCombo_; }
-QLineEdit* CsrDialog::cnEdit() const { return cnEdit_; }
-QLineEdit* CsrDialog::orgEdit() const { return orgEdit_; }
-QLineEdit* CsrDialog::ouEdit() const { return ouEdit_; }
-QCheckBox* CsrDialog::regenCheck() const { return regenCheck_; }
+ElaComboBox* CsrDialog::keyTypeCombo() const { return keyTypeCombo_; }
+ElaLineEdit* CsrDialog::cnEdit() const { return cnEdit_; }
+ElaLineEdit* CsrDialog::orgEdit() const { return orgEdit_; }
+ElaLineEdit* CsrDialog::ouEdit() const { return ouEdit_; }
+ElaCheckBox* CsrDialog::regenCheck() const { return regenCheck_; }
 
 QString CsrDialog::keyType() const { return keyTypeCombo_->currentText(); }
 QString CsrDialog::commonName() const { return cnEdit_->text(); }
@@ -30,38 +35,57 @@ bool CsrDialog::regenerateKey() const { return regenCheck_->isChecked(); }
 
 void CsrDialog::setupUi() {
     setWindowTitle("生成证书请求 (CSR)");
-    setMinimumWidth(350);
+    setMinimumWidth(380);
+    UiHelper::styleDialog(this);
 
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(UiHelper::kSpaceXL, UiHelper::kSpaceXL,
+                               UiHelper::kSpaceXL, UiHelper::kSpaceXL);
+    layout->setSpacing(UiHelper::kSpaceLG);
 
     auto* formLayout = new QFormLayout;
+    formLayout->setSpacing(UiHelper::kSpaceMD);
 
-    keyTypeCombo_ = new QComboBox;
+    keyTypeCombo_ = new ElaComboBox;
+    UiHelper::styleComboBox(keyTypeCombo_);
     keyTypeCombo_->addItems({"SM2 (sm2p256v1)", "RSA-2048", "RSA-3072", "RSA-4096"});
     formLayout->addRow("密钥类型:", keyTypeCombo_);
 
     auto& cfg = Config::instance();
 
-    cnEdit_ = new QLineEdit(cfg.defaultCommonName());
+    cnEdit_ = new ElaLineEdit;
+    UiHelper::styleLineEdit(cnEdit_);
+    cnEdit_->setText(cfg.defaultCommonName());
     formLayout->addRow("通用名 (CN):", cnEdit_);
 
-    orgEdit_ = new QLineEdit(cfg.defaultOrganization());
+    orgEdit_ = new ElaLineEdit;
+    UiHelper::styleLineEdit(orgEdit_);
+    orgEdit_->setText(cfg.defaultOrganization());
     formLayout->addRow("组织 (O):", orgEdit_);
 
-    ouEdit_ = new QLineEdit(cfg.defaultUnit());
+    ouEdit_ = new ElaLineEdit;
+    UiHelper::styleLineEdit(ouEdit_);
+    ouEdit_->setText(cfg.defaultUnit());
     formLayout->addRow("部门 (OU):", ouEdit_);
 
     layout->addLayout(formLayout);
 
-    regenCheck_ = new QCheckBox("重新生成密钥对 (Renew)");
+    regenCheck_ = new ElaCheckBox("重新生成密钥对 (Renew)");
     layout->addWidget(regenCheck_);
 
-    auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttonBox->button(QDialogButtonBox::Ok)->setText("生成");
-    buttonBox->button(QDialogButtonBox::Cancel)->setText("取消");
-    connect(buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addWidget(buttonBox);
+    layout->addWidget(UiHelper::createDivider(this));
+
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    auto* cancelBtn = new ElaPushButton("取消", this);
+    UiHelper::styleDefaultButton(cancelBtn);
+    connect(cancelBtn, &ElaPushButton::clicked, this, &QDialog::reject);
+    btnLayout->addWidget(cancelBtn);
+    auto* genBtn = new ElaPushButton("生成", this);
+    UiHelper::stylePrimaryButton(genBtn);
+    connect(genBtn, &ElaPushButton::clicked, this, &QDialog::accept);
+    btnLayout->addWidget(genBtn);
+    layout->addLayout(btnLayout);
 }
 
 }  // namespace wekey

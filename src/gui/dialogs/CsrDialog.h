@@ -5,10 +5,11 @@
 
 #pragma once
 
-#include <QCheckBox>
-#include <QComboBox>
 #include <QDialog>
-#include <QLineEdit>
+
+#include <ElaCheckBox.h>
+#include <ElaComboBox.h>
+#include <ElaLineEdit.h>
 
 namespace wekey {
 
@@ -18,11 +19,11 @@ class CsrDialog : public QDialog {
 public:
     explicit CsrDialog(QWidget* parent = nullptr);
 
-    QComboBox* keyTypeCombo() const;
-    QLineEdit* cnEdit() const;
-    QLineEdit* orgEdit() const;
-    QLineEdit* ouEdit() const;
-    QCheckBox* regenCheck() const;
+    ElaComboBox* keyTypeCombo() const;
+    ElaLineEdit* cnEdit() const;
+    ElaLineEdit* orgEdit() const;
+    ElaLineEdit* ouEdit() const;
+    ElaCheckBox* regenCheck() const;
 
     QString keyType() const;
     QString commonName() const;
@@ -33,11 +34,11 @@ public:
 private:
     void setupUi();
 
-    QComboBox* keyTypeCombo_ = nullptr;
-    QLineEdit* cnEdit_ = nullptr;
-    QLineEdit* orgEdit_ = nullptr;
-    QLineEdit* ouEdit_ = nullptr;
-    QCheckBox* regenCheck_ = nullptr;
+    ElaComboBox* keyTypeCombo_ = nullptr;
+    ElaLineEdit* cnEdit_ = nullptr;
+    ElaLineEdit* orgEdit_ = nullptr;
+    ElaLineEdit* ouEdit_ = nullptr;
+    ElaCheckBox* regenCheck_ = nullptr;
 };
 
 }  // namespace wekey

@@ -5,11 +5,14 @@
 
 #include "ImportCertDialog.h"
 
-#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QVBoxLayout>
+
+#include <ElaPushButton.h>
+
+#include "gui/UiHelper.h"
 
 namespace wekey {
 
@@ -17,24 +20,41 @@ ImportCertDialog::ImportCertDialog(QWidget* parent) : QDialog(parent) { setupUi(
 
 QTextEdit* ImportCertDialog::certEdit() const { return certEdit_; }
 
-QPushButton* ImportCertDialog::browseButton() const { return browseButton_; }
+ElaPushButton* ImportCertDialog::browseButton() const { return browseButton_; }
 
 QString ImportCertDialog::certPem() const { return certEdit_->toPlainText(); }
 
 void ImportCertDialog::setupUi() {
     setWindowTitle("导入证书");
-    setMinimumSize(400, 300);
+    setMinimumSize(450, 350);
+    UiHelper::styleDialog(this);
 
     auto* layout = new QVBoxLayout(this);
+    layout->setContentsMargins(UiHelper::kSpaceXL, UiHelper::kSpaceXL,
+                               UiHelper::kSpaceXL, UiHelper::kSpaceXL);
+    layout->setSpacing(UiHelper::kSpaceLG);
 
     auto* label = new QLabel("请粘贴 PEM 格式证书或从文件导入:");
     layout->addWidget(label);
 
     certEdit_ = new QTextEdit;
     certEdit_->setPlaceholderText("-----BEGIN CERTIFICATE-----\n...\n-----END CERTIFICATE-----");
+    certEdit_->setStyleSheet(
+        "QTextEdit {"
+        "  border: 1px solid #d9d9d9;"
+        "  border-radius: 6px;"
+        "  padding: 8px;"
+        "  font-family: monospace;"
+        "  font-size: 13px;"
+        "}"
+        "QTextEdit:focus {"
+        "  border-color: #1677ff;"
+        "}"
+    );
     layout->addWidget(certEdit_);
 
-    browseButton_ = new QPushButton("从文件导入...");
+    browseButton_ = new ElaPushButton("从文件导入...");
+    UiHelper::styleDefaultButton(browseButton_);
     layout->addWidget(browseButton_, 0, Qt::AlignLeft);
 
     connect(browseButton_, &QPushButton::clicked, this, [this]() {
@@ -48,12 +68,19 @@ void ImportCertDialog::setupUi() {
         }
     });
 
-    auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttonBox->button(QDialogButtonBox::Ok)->setText("导入");
-    buttonBox->button(QDialogButtonBox::Cancel)->setText("取消");
-    connect(buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addWidget(buttonBox);
+    layout->addWidget(UiHelper::createDivider(this));
+
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    auto* cancelBtn = new ElaPushButton("取消", this);
+    UiHelper::styleDefaultButton(cancelBtn);
+    connect(cancelBtn, &ElaPushButton::clicked, this, &QDialog::reject);
+    btnLayout->addWidget(cancelBtn);
+    auto* importBtn = new ElaPushButton("导入", this);
+    UiHelper::stylePrimaryButton(importBtn);
+    connect(importBtn, &ElaPushButton::clicked, this, &QDialog::accept);
+    btnLayout->addWidget(importBtn);
+    layout->addLayout(btnLayout);
 }
 
 }  // namespace wekey

@@ -16,7 +16,7 @@ PluginManager& PluginManager::instance() {
 
 PluginManager::PluginManager() : QObject(nullptr) {}
 
-Result<void> PluginManager::registerPlugin(const QString& name, const QString& libPath) {
+Result<void> PluginManager::registerPlugin(const QString& name, const QString& libPath, bool emitSignals) {
     if (name.isEmpty() || libPath.isEmpty()) {
         return Result<void>::err(
             Error(Error::InvalidParam, "Plugin name and path must not be empty", "PluginManager::registerPlugin"));
@@ -37,7 +37,9 @@ Result<void> PluginManager::registerPlugin(const QString& name, const QString& l
     entry.plugin = plugin;
     plugins_.insert(name, entry);
 
-    emit pluginRegistered(name);
+    if (emitSignals) {
+        emit pluginRegistered(name);
+    }
     return Result<void>::ok();
 }
 
@@ -63,7 +65,7 @@ Result<void> PluginManager::registerPluginInstance(const QString& name, std::sha
     return Result<void>::ok();
 }
 
-Result<void> PluginManager::unregisterPlugin(const QString& name) {
+Result<void> PluginManager::unregisterPlugin(const QString& name, bool emitSignals) {
     if (!plugins_.contains(name)) {
         return Result<void>::err(
             Error(Error::NotFound, "Plugin not found: " + name, "PluginManager::unregisterPlugin"));
@@ -76,7 +78,9 @@ Result<void> PluginManager::unregisterPlugin(const QString& name) {
         activePluginName_.clear();
     }
 
-    emit pluginUnregistered(name);
+    if (emitSignals) {
+        emit pluginUnregistered(name);
+    }
     return Result<void>::ok();
 }
 
@@ -107,14 +111,16 @@ QString PluginManager::activePluginName() const {
     return activePluginName_;
 }
 
-Result<void> PluginManager::setActivePlugin(const QString& name) {
+Result<void> PluginManager::setActivePlugin(const QString& name, bool emitSignals) {
     if (!plugins_.contains(name)) {
         return Result<void>::err(
             Error(Error::NotFound, "Plugin not found: " + name, "PluginManager::setActivePlugin"));
     }
 
     activePluginName_ = name;
-    emit activePluginChanged(name);
+    if (emitSignals) {
+        emit activePluginChanged(name);
+    }
     return Result<void>::ok();
 }
 

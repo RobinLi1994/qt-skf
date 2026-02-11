@@ -53,6 +53,7 @@ endif()
 find_package(Qt6 REQUIRED COMPONENTS
     Core
     Widgets
+    WidgetsPrivate
     Network
     HttpServer
 )
@@ -62,6 +63,56 @@ if(ENABLE_TESTING)
 endif()
 
 message(STATUS "Qt6 version: ${Qt6_VERSION}")
+
+# ==============================================================================
+# 第三方依赖 - ElaWidgetTools (Fluent-UI 风格 Qt 组件库)
+# ==============================================================================
+# 版本锁定说明：
+# - Commit: 6d46c5a4fd95cc2ad76099f849e3fe2465dff5a3
+# - 锁定日期: 2026-02-11
+# - 原因: 确保构建可重复性，避免上游破坏性变更
+# - 更新方式: 定期检查上游更新，测试后更新此 commit hash
+include(FetchContent)
+FetchContent_Declare(
+    ElaWidgetTools
+    GIT_REPOSITORY https://github.com/Liniyous/ElaWidgetTools.git
+    GIT_TAG        6d46c5a4fd95cc2ad76099f849e3fe2465dff5a3
+    GIT_SHALLOW    FALSE  # 使用 commit hash 需要完整克隆
+)
+
+# 构建为静态库，避免运行时需要分发动态库
+set(ELAWIDGETTOOLS_BUILD_STATIC_LIB ON CACHE BOOL "Build ElaWidgetTools as static library" FORCE)
+
+# ElaWidgetTools 内部使用 QT_VERSION_MAJOR 变量来链接对应 Qt 版本
+# 由于我们跳过了其顶层 CMakeLists.txt，需要手动设置此变量
+set(QT_VERSION_MAJOR ${Qt6_VERSION_MAJOR})
+
+# 手动 Populate，跳过顶层 CMakeLists.txt 的 Qt 版本检查和 Example 目录
+# 只编译 ElaWidgetTools 库本身
+FetchContent_GetProperties(ElaWidgetTools)
+if(NOT elawidgettools_POPULATED)
+    FetchContent_Populate(ElaWidgetTools)
+
+    # 第三方库编译时关闭 -Werror，避免警告导致编译失败
+    set(SAVED_COMPILE_OPTIONS_WERROR OFF)
+    if(MSVC)
+        # MSVC: 暂时不处理，保持原样
+    else()
+        # GCC/Clang: 对 ElaWidgetTools 目标单独关闭 -Werror
+    endif()
+
+    add_subdirectory(
+        ${elawidgettools_SOURCE_DIR}/ElaWidgetTools
+        ${elawidgettools_BINARY_DIR}/ElaWidgetTools
+    )
+
+    # 对 ElaWidgetTools 目标关闭 -Werror，避免第三方代码警告导致编译失败
+    if(TARGET ElaWidgetTools)
+        target_compile_options(ElaWidgetTools PRIVATE
+            $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-error>
+        )
+    endif()
+endif()
 
 # ==============================================================================
 # 全局包含目录

@@ -8,18 +8,22 @@
 #include <QVBoxLayout>
 #include <QHBoxLayout>
 #include <QFormLayout>
-#include <QPushButton>
-#include <QDialogButtonBox>
 #include <QFileDialog>
 #include <QFileInfo>
-#include <QMessageBox>
+
+#include <ElaComboBox.h>
+#include <ElaLineEdit.h>
+#include <ElaPushButton.h>
+
+#include "gui/UiHelper.h"
 
 namespace wekey {
 
 CreateFileDialog::CreateFileDialog(QWidget* parent) : QDialog(parent) {
     setupUi();
     setWindowTitle("创建文件");
-    resize(500, 300);
+    resize(500, 340);
+    UiHelper::styleDialog(this);
 }
 
 void CreateFileDialog::setupUi() {
@@ -32,20 +36,23 @@ void CreateFileDialog::setupUi() {
     formLayout->setSpacing(10);
 
     // 文件名
-    nameEdit_ = new QLineEdit(this);
+    nameEdit_ = new ElaLineEdit(this);
+    UiHelper::styleLineEdit(nameEdit_);
     nameEdit_->setPlaceholderText("输入设备文件名");
-    connect(nameEdit_, &QLineEdit::textChanged, this, &CreateFileDialog::validate);
+    connect(nameEdit_, &ElaLineEdit::textChanged, this, &CreateFileDialog::validate);
     formLayout->addRow("文件名:", nameEdit_);
 
     // 本地文件路径
     auto* pathLayout = new QHBoxLayout();
-    pathEdit_ = new QLineEdit(this);
+    pathEdit_ = new ElaLineEdit(this);
+    UiHelper::styleLineEdit(pathEdit_);
     pathEdit_->setPlaceholderText("选择要上传的本地文件");
     pathEdit_->setReadOnly(true);
     pathLayout->addWidget(pathEdit_);
 
-    browseButton_ = new QPushButton("浏览...", this);
-    connect(browseButton_, &QPushButton::clicked, this, &CreateFileDialog::onBrowseClicked);
+    browseButton_ = new ElaPushButton("浏览...", this);
+    UiHelper::styleDefaultButton(browseButton_);
+    connect(browseButton_, &ElaPushButton::clicked, this, &CreateFileDialog::onBrowseClicked);
     pathLayout->addWidget(browseButton_);
 
     formLayout->addRow("本地文件:", pathLayout);
@@ -55,7 +62,8 @@ void CreateFileDialog::setupUi() {
     formLayout->addRow("文件大小:", sizeLabel_);
 
     // 读权限
-    readRightsCombo_ = new QComboBox(this);
+    readRightsCombo_ = new ElaComboBox(this);
+    UiHelper::styleComboBox(readRightsCombo_);
     readRightsCombo_->addItem("所有人可读", "Everyone");
     readRightsCombo_->addItem("仅用户可读", "UserOnly");
     readRightsCombo_->addItem("仅管理员可读", "AdminOnly");
@@ -63,7 +71,8 @@ void CreateFileDialog::setupUi() {
     formLayout->addRow("读权限:", readRightsCombo_);
 
     // 写权限
-    writeRightsCombo_ = new QComboBox(this);
+    writeRightsCombo_ = new ElaComboBox(this);
+    UiHelper::styleComboBox(writeRightsCombo_);
     writeRightsCombo_->addItem("所有人可写", "Everyone");
     writeRightsCombo_->addItem("仅用户可写", "UserOnly");
     writeRightsCombo_->addItem("仅管理员可写", "AdminOnly");
@@ -82,14 +91,23 @@ void CreateFileDialog::setupUi() {
 
     mainLayout->addStretch();
 
+    mainLayout->addWidget(UiHelper::createDivider(this));
+
     // 按钮
-    buttonBox_ = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel, this);
-    connect(buttonBox_, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttonBox_, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    mainLayout->addWidget(buttonBox_);
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    cancelButton_ = new ElaPushButton("取消", this);
+    UiHelper::styleDefaultButton(cancelButton_);
+    connect(cancelButton_, &ElaPushButton::clicked, this, &QDialog::reject);
+    btnLayout->addWidget(cancelButton_);
+    okButton_ = new ElaPushButton("确定", this);
+    UiHelper::stylePrimaryButton(okButton_);
+    connect(okButton_, &ElaPushButton::clicked, this, &QDialog::accept);
+    btnLayout->addWidget(okButton_);
+    mainLayout->addLayout(btnLayout);
 
     // 初始状态：禁用确定按钮
-    buttonBox_->button(QDialogButtonBox::Ok)->setEnabled(false);
+    okButton_->setEnabled(false);
 }
 
 QString CreateFileDialog::fileName() const {
@@ -171,7 +189,7 @@ void CreateFileDialog::validate() {
         }
     }
 
-    buttonBox_->button(QDialogButtonBox::Ok)->setEnabled(valid);
+    okButton_->setEnabled(valid);
 }
 
 }  // namespace wekey

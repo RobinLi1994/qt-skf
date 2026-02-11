@@ -85,7 +85,7 @@ HttpResponse AdminHandlers::handleModCreate(const HttpRequest& request) {
     auto valResult = req.validate();
     if (valResult.isErr()) return makeInputError(valResult.error());
 
-    auto result = PluginManager::instance().registerPlugin(req.modName, req.modPath);
+    auto result = PluginManager::instance().registerPlugin(req.modName, req.modPath, false);
     if (result.isErr()) return makeErrResponse(result.error());
 
     Config::instance().setModPath(req.modName, req.modPath);
@@ -105,7 +105,7 @@ HttpResponse AdminHandlers::handleModActive(const HttpRequest& request) {
     auto valResult = req.validate();
     if (valResult.isErr()) return makeInputError(valResult.error());
 
-    auto result = PluginManager::instance().setActivePlugin(req.modName);
+    auto result = PluginManager::instance().setActivePlugin(req.modName, false);
     if (result.isErr()) return makeErrResponse(result.error());
 
     Config::instance().setActivedModName(req.modName);
@@ -125,7 +125,7 @@ HttpResponse AdminHandlers::handleModDelete(const HttpRequest& request) {
     auto valResult = req.validate();
     if (valResult.isErr()) return makeInputError(valResult.error());
 
-    auto result = PluginManager::instance().unregisterPlugin(req.modName);
+    auto result = PluginManager::instance().unregisterPlugin(req.modName, false);
     if (result.isErr()) return makeErrResponse(result.error());
 
     Config::instance().removeModPath(req.modName);
@@ -139,7 +139,7 @@ HttpResponse AdminHandlers::handleModDelete(const HttpRequest& request) {
 // ==============================================================================
 
 HttpResponse AdminHandlers::handleDevList(const HttpRequest& /*request*/) {
-    auto result = DeviceService::instance().enumDevices();
+    auto result = DeviceService::instance().enumDevices(false, false);
     if (result.isErr()) return makeErrResponse(result.error());
 
     return makeOkResponse(deviceInfoListToJson(result.value()));
@@ -244,7 +244,7 @@ HttpResponse AdminHandlers::handleAppLogin(const HttpRequest& request) {
     auto valResult = req.validate();
     if (valResult.isErr()) return makeInputError(valResult.error());
 
-    auto result = AppService::instance().login(req.serialNumber, req.appName, req.role, req.pin);
+    auto result = AppService::instance().login(req.serialNumber, req.appName, req.role, req.pin, false);
     if (result.isErr()) return makeErrResponse(result.error());
 
     return makeOkResponse();
@@ -261,7 +261,7 @@ HttpResponse AdminHandlers::handleAppLogout(const HttpRequest& request) {
         return makeInputError(Error(Error::InvalidParam, "serialNumber and appName are required"));
     }
 
-    auto result = AppService::instance().logout(serialNumber, appName);
+    auto result = AppService::instance().logout(serialNumber, appName, false);
     if (result.isErr()) return makeErrResponse(result.error());
 
     return makeOkResponse();

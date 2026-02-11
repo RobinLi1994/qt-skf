@@ -6,18 +6,22 @@
 #include "AppPage.h"
 
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QLabel>
-#include <QLineEdit>
-#include <QMessageBox>
-#include <QPushButton>
-#include <QRadioButton>
 #include <QVBoxLayout>
 
+#include <ElaComboBox.h>
+#include <ElaContentDialog.h>
+#include <ElaLineEdit.h>
+#include <ElaMessageBar.h>
+#include <ElaPushButton.h>
+#include <ElaRadioButton.h>
+#include <ElaScrollPageArea.h>
+#include <ElaText.h>
+
+#include "gui/UiHelper.h"
 #include "core/application/AppService.h"
 #include "core/device/DeviceService.h"
 #include "gui/dialogs/LoginDialog.h"
@@ -26,52 +30,61 @@
 
 namespace wekey {
 
-AppPage::AppPage(QWidget* parent) : QWidget(parent) {
+AppPage::AppPage(QWidget* parent) : ElaScrollPage(parent) {
+    setWindowTitle("应用管理");
+    setTitleVisible(false);
     setupUi();
     connectSignals();
     refreshDevices();
 }
 
-QComboBox* AppPage::deviceCombo() const { return deviceCombo_; }
+ElaComboBox* AppPage::deviceCombo() const { return deviceCombo_; }
 
 QTableWidget* AppPage::table() const { return table_; }
 
-QPushButton* AppPage::createButton() const { return createButton_; }
+ElaPushButton* AppPage::createButton() const { return createButton_; }
 
 QString AppPage::currentDevice() const { return deviceCombo_->currentText(); }
 
 void AppPage::setupUi() {
-    auto* layout = new QVBoxLayout(this);
+    // 设备选择区域
+    auto* deviceArea = new ElaScrollPageArea(this);
+    UiHelper::styleCard(deviceArea);
+    auto* deviceLayout = new QHBoxLayout(deviceArea);
+    auto* deviceLabel = new ElaText("设备:", this);
+    deviceLabel->setTextStyle(ElaTextType::Body);
+    deviceLayout->addWidget(deviceLabel);
+    deviceCombo_ = new ElaComboBox(this);
+    UiHelper::styleComboBox(deviceCombo_);
+    deviceCombo_->setMinimumWidth(180);
+    deviceCombo_->setMaximumWidth(300);
+    deviceLayout->addWidget(deviceCombo_);
+    deviceLayout->addStretch();
+    createButton_ = new ElaPushButton("创建应用", this);
+    UiHelper::stylePrimaryButton(createButton_);
+    deviceLayout->addWidget(createButton_);
 
-    auto* titleLabel = new QLabel("应用管理");
-    titleLabel->setObjectName("pageTitle");
-    layout->addWidget(titleLabel);
-
-    auto* deviceLayout = new QHBoxLayout;
-    deviceLayout->addWidget(new QLabel("设备:"));
-    deviceCombo_ = new QComboBox;
-    deviceLayout->addWidget(deviceCombo_, 1);
-    layout->addLayout(deviceLayout);
-
-    createButton_ = new QPushButton("+ 创建应用");
-    createButton_->setObjectName("primaryButton");
-    layout->addWidget(createButton_, 0, Qt::AlignLeft);
-
-    table_ = new QTableWidget(0, 3);
+    // 表格
+    table_ = new QTableWidget(0, 3, this);
     table_->setHorizontalHeaderLabels({"应用名称", "登录状态", "操作"});
-    table_->verticalHeader()->setVisible(false);
-    table_->verticalHeader()->setDefaultSectionSize(36);
-    table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Stretch);
-    table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    layout->addWidget(table_);
+    table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    UiHelper::styleTable(table_);
+
+    // 组装到中心区域
+    auto* centralWidget = new QWidget(this);
+    auto* centerLayout = new QVBoxLayout(centralWidget);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    centerLayout->setSpacing(UiHelper::kSpaceMD);
+    centerLayout->addWidget(deviceArea);
+    centerLayout->addWidget(table_, 1);
+    addCentralWidget(centralWidget, true, true, 0);
 }
 
 void AppPage::connectSignals() {
-    connect(createButton_, &QPushButton::clicked, this, &AppPage::onCreateApp);
-    connect(deviceCombo_, &QComboBox::currentTextChanged, this, [this]() {
+    connect(createButton_, &ElaPushButton::clicked, this, &AppPage::onCreateApp);
+    connect(deviceCombo_, &ElaComboBox::currentTextChanged, this, [this]() {
         refreshApps();
     });
 
@@ -130,41 +143,45 @@ void AppPage::refreshApps() {
         table_->insertRow(row);
 
         table_->setItem(row, 0, new QTableWidgetItem(app.appName));
-        table_->setItem(row, 1, new QTableWidgetItem(app.isLoggedIn ? "已登录" : "未登录"));
+        // 状态列用 Ant Design Tag 样式
+        auto* statusTag = app.isLoggedIn
+            ? UiHelper::createSuccessTag("已登录")
+            : UiHelper::createDefaultTag("未登录");
+        table_->setCellWidget(row, 1, statusTag);
 
         auto* actionWidget = new QWidget();
         auto* actionLayout = new QHBoxLayout(actionWidget);
         actionLayout->setContentsMargins(2, 2, 2, 2);
 
         if (!app.isLoggedIn) {
-            auto* loginBtn = new QPushButton("登录");
-            loginBtn->setObjectName("loginButton");
-            connect(loginBtn, &QPushButton::clicked, this,
+            auto* loginBtn = new ElaPushButton("登录");
+            UiHelper::styleLinkButton(loginBtn);
+            connect(loginBtn, &ElaPushButton::clicked, this,
                     [this, d = devName, a = app.appName]() { onLogin(d, a); });
             actionLayout->addWidget(loginBtn);
         } else {
-            auto* logoutBtn = new QPushButton("登出");
-            logoutBtn->setObjectName("logoutButton");
-            connect(logoutBtn, &QPushButton::clicked, this,
+            auto* logoutBtn = new ElaPushButton("登出");
+            UiHelper::styleLinkButton(logoutBtn);
+            connect(logoutBtn, &ElaPushButton::clicked, this,
                     [this, d = devName, a = app.appName]() { onLogout(d, a); });
             actionLayout->addWidget(logoutBtn);
         }
 
-        auto* changePinBtn = new QPushButton("修改PIN");
-        changePinBtn->setObjectName("changePinButton");
-        connect(changePinBtn, &QPushButton::clicked, this,
+        auto* changePinBtn = new ElaPushButton("修改PIN");
+        UiHelper::styleLinkButton(changePinBtn);
+        connect(changePinBtn, &ElaPushButton::clicked, this,
                 [this, d = devName, a = app.appName]() { onChangePin(d, a); });
         actionLayout->addWidget(changePinBtn);
 
-        auto* unlockPinBtn = new QPushButton("解锁PIN");
-        unlockPinBtn->setObjectName("unlockPinButton");
-        connect(unlockPinBtn, &QPushButton::clicked, this,
+        auto* unlockPinBtn = new ElaPushButton("解锁PIN");
+        UiHelper::styleLinkButton(unlockPinBtn);
+        connect(unlockPinBtn, &ElaPushButton::clicked, this,
                 [this, d = devName, a = app.appName]() { onUnlockPin(d, a); });
         actionLayout->addWidget(unlockPinBtn);
 
-        auto* deleteBtn = new QPushButton("删除");
-        deleteBtn->setObjectName("deleteButton");
-        connect(deleteBtn, &QPushButton::clicked, this,
+        auto* deleteBtn = new ElaPushButton("删除");
+        UiHelper::styleDangerLinkButton(deleteBtn);
+        connect(deleteBtn, &ElaPushButton::clicked, this,
                 [this, d = devName, a = app.appName]() { onDeleteApp(d, a); });
         actionLayout->addWidget(deleteBtn);
 
@@ -181,12 +198,29 @@ void AppPage::onCreateApp() {
         return;
     }
 
-    bool ok = false;
-    QString appName = QInputDialog::getText(this, "创建应用", "应用名称:",
-                                            QLineEdit::Normal, QString(), &ok);
-    if (!ok || appName.isEmpty()) {
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("创建应用");
+    dialog->setMinimumWidth(300);
+    auto* dlgLayout = new QVBoxLayout(dialog);
+    auto* nameEdit = new ElaLineEdit(dialog);
+    nameEdit->setPlaceholderText("请输入应用名称");
+    dlgLayout->addWidget(nameEdit);
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    auto* cancelBtn = new ElaPushButton("取消", dialog);
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    btnLayout->addWidget(cancelBtn);
+    btnLayout->addWidget(okBtn);
+    dlgLayout->addLayout(btnLayout);
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
+
+    if (dialog->exec() != QDialog::Accepted || nameEdit->text().isEmpty()) {
+        dialog->deleteLater();
         return;
     }
+    QString appName = nameEdit->text();
+    dialog->deleteLater();
 
     QVariantMap args;
     auto result = AppService::instance().createApp(devName, appName, args);
@@ -198,18 +232,22 @@ void AppPage::onCreateApp() {
 }
 
 void AppPage::onDeleteApp(const QString& devName, const QString& appName) {
-    auto reply = QMessageBox::question(this, "确认删除",
-                                       QString("确定要删除应用 \"%1\" 吗?").arg(appName));
-    if (reply != QMessageBox::Yes) {
-        return;
-    }
+    auto* confirmDialog = new ElaContentDialog(this);
+    confirmDialog->setLeftButtonText("取消");
+    confirmDialog->setMiddleButtonText("");
+    confirmDialog->setRightButtonText("删除");
 
-    auto result = AppService::instance().deleteApp(devName, appName);
-    if (!result.isOk()) {
-        MessageBox::error(this, "删除应用失败", result.error());
-    } else {
-        refreshApps();
-    }
+    connect(confirmDialog, &ElaContentDialog::rightButtonClicked, this,
+            [this, devName, appName]() {
+                auto result = AppService::instance().deleteApp(devName, appName);
+                if (!result.isOk()) {
+                    MessageBox::error(this, "删除应用失败", result.error());
+                } else {
+                    refreshApps();
+                }
+            });
+
+    confirmDialog->exec();
 }
 
 void AppPage::onLogin(const QString& devName, const QString& appName) {
@@ -244,30 +282,38 @@ void AppPage::onLogout(const QString& devName, const QString& appName) {
 void AppPage::onChangePin(const QString& devName, const QString& appName) {
     auto* dialog = new QDialog(this);
     dialog->setWindowTitle("修改 PIN");
+    dialog->setMinimumWidth(350);
 
-    auto* formLayout = new QFormLayout(dialog);
+    auto* mainLayout = new QVBoxLayout(dialog);
+    auto* formLayout = new QFormLayout;
 
-    auto* userRadio = new QRadioButton("用户");
-    auto* adminRadio = new QRadioButton("管理员");
+    auto* userRadio = new ElaRadioButton("用户", dialog);
+    auto* adminRadio = new ElaRadioButton("管理员", dialog);
     userRadio->setChecked(true);
     auto* roleLayout = new QHBoxLayout;
     roleLayout->addWidget(userRadio);
     roleLayout->addWidget(adminRadio);
     formLayout->addRow("角色:", roleLayout);
 
-    auto* oldPinEdit = new QLineEdit;
+    auto* oldPinEdit = new ElaLineEdit(dialog);
     oldPinEdit->setEchoMode(QLineEdit::Password);
     formLayout->addRow("旧 PIN:", oldPinEdit);
 
-    auto* newPinEdit = new QLineEdit;
+    auto* newPinEdit = new ElaLineEdit(dialog);
     newPinEdit->setEchoMode(QLineEdit::Password);
     formLayout->addRow("新 PIN:", newPinEdit);
+    mainLayout->addLayout(formLayout);
 
-    auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    formLayout->addRow(buttonBox);
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    auto* cancelBtn = new ElaPushButton("取消", dialog);
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    btnLayout->addWidget(cancelBtn);
+    btnLayout->addWidget(okBtn);
+    mainLayout->addLayout(btnLayout);
 
-    connect(buttonBox, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
-    connect(buttonBox, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
 
     if (dialog->exec() != QDialog::Accepted) {
         dialog->deleteLater();
@@ -290,22 +336,30 @@ void AppPage::onChangePin(const QString& devName, const QString& appName) {
 void AppPage::onUnlockPin(const QString& devName, const QString& appName) {
     auto* dialog = new QDialog(this);
     dialog->setWindowTitle("解锁 PIN");
+    dialog->setMinimumWidth(350);
 
-    auto* formLayout = new QFormLayout(dialog);
+    auto* mainLayout = new QVBoxLayout(dialog);
+    auto* formLayout = new QFormLayout;
 
-    auto* adminPinEdit = new QLineEdit;
+    auto* adminPinEdit = new ElaLineEdit(dialog);
     adminPinEdit->setEchoMode(QLineEdit::Password);
     formLayout->addRow("管理员 PIN:", adminPinEdit);
 
-    auto* newUserPinEdit = new QLineEdit;
+    auto* newUserPinEdit = new ElaLineEdit(dialog);
     newUserPinEdit->setEchoMode(QLineEdit::Password);
     formLayout->addRow("新用户 PIN:", newUserPinEdit);
+    mainLayout->addLayout(formLayout);
 
-    auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    formLayout->addRow(buttonBox);
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    auto* cancelBtn = new ElaPushButton("取消", dialog);
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    btnLayout->addWidget(cancelBtn);
+    btnLayout->addWidget(okBtn);
+    mainLayout->addLayout(btnLayout);
 
-    connect(buttonBox, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
-    connect(buttonBox, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
 
     if (dialog->exec() != QDialog::Accepted) {
         dialog->deleteLater();

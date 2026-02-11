@@ -9,9 +9,16 @@
 #include <QHBoxLayout>
 #include <QLabel>
 #include <QHeaderView>
-#include <QMessageBox>
 #include <QFileDialog>
 
+#include <ElaComboBox.h>
+#include <ElaContentDialog.h>
+#include <ElaMessageBar.h>
+#include <ElaPushButton.h>
+#include <ElaScrollPageArea.h>
+#include <ElaText.h>
+
+#include "gui/UiHelper.h"
 #include "core/device/DeviceService.h"
 #include "core/application/AppService.h"
 #include "core/file/FileService.h"
@@ -19,75 +26,77 @@
 
 namespace wekey {
 
-FilePage::FilePage(QWidget* parent) : QWidget(parent) {
+FilePage::FilePage(QWidget* parent) : ElaScrollPage(parent) {
+    setWindowTitle("文件管理");
+    setTitleVisible(false);
     setupUi();
     loadDevices();
 }
 
 void FilePage::setupUi() {
-    auto* mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(20, 20, 20, 20);
-    mainLayout->setSpacing(15);
-
-    // 标题
-    auto* titleLabel = new QLabel("文件管理", this);
-    QFont titleFont = titleLabel->font();
-    titleFont.setPointSize(16);
-    titleFont.setBold(true);
-    titleLabel->setFont(titleFont);
-    mainLayout->addWidget(titleLabel);
-
-    // 选择器区域
-    auto* selectorLayout = new QHBoxLayout();
-    selectorLayout->setSpacing(10);
-
-    // 设备选择器
-    selectorLayout->addWidget(new QLabel("设备:", this));
-    deviceComboBox_ = new QComboBox(this);
-    deviceComboBox_->setMinimumWidth(200);
-    connect(deviceComboBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    // 筛选区域
+    auto* selectorArea = new ElaScrollPageArea(this);
+    UiHelper::styleCard(selectorArea);
+    auto* selectorLayout = new QHBoxLayout(selectorArea);
+    auto* devLabel = new ElaText("设备:", this);
+    devLabel->setTextStyle(ElaTextType::Body);
+    selectorLayout->addWidget(devLabel);
+    deviceComboBox_ = new ElaComboBox(this);
+    UiHelper::styleComboBox(deviceComboBox_);
+    deviceComboBox_->setMinimumWidth(160);
+    deviceComboBox_->setMaximumWidth(260);
+    connect(deviceComboBox_, QOverload<int>::of(&ElaComboBox::currentIndexChanged),
             this, &FilePage::onDeviceChanged);
     selectorLayout->addWidget(deviceComboBox_);
-
-    // 应用选择器
-    selectorLayout->addWidget(new QLabel("应用:", this));
-    appComboBox_ = new QComboBox(this);
-    appComboBox_->setMinimumWidth(150);
-    connect(appComboBox_, QOverload<int>::of(&QComboBox::currentIndexChanged),
+    auto* appLabel = new ElaText("应用:", this);
+    appLabel->setTextStyle(ElaTextType::Body);
+    selectorLayout->addWidget(appLabel);
+    appComboBox_ = new ElaComboBox(this);
+    UiHelper::styleComboBox(appComboBox_);
+    appComboBox_->setMinimumWidth(120);
+    appComboBox_->setMaximumWidth(200);
+    connect(appComboBox_, QOverload<int>::of(&ElaComboBox::currentIndexChanged),
             this, &FilePage::onAppChanged);
     selectorLayout->addWidget(appComboBox_);
-
     selectorLayout->addStretch();
-    mainLayout->addLayout(selectorLayout);
 
     // 按钮区域
-    auto* buttonLayout = new QHBoxLayout();
-    buttonLayout->setSpacing(10);
-
-    createButton_ = new QPushButton("创建文件", this);
-    connect(createButton_, &QPushButton::clicked, this, &FilePage::onCreateFileClicked);
-    buttonLayout->addWidget(createButton_);
-
-    refreshButton_ = new QPushButton("刷新", this);
-    connect(refreshButton_, &QPushButton::clicked, this, &FilePage::onRefreshClicked);
-    buttonLayout->addWidget(refreshButton_);
-
+    auto* buttonArea = new ElaScrollPageArea(this);
+    UiHelper::styleCard(buttonArea);
+    auto* buttonLayout = new QHBoxLayout(buttonArea);
+    auto* descText = new ElaText("管理设备内的文件：创建、读取、删除", this);
+    descText->setTextStyle(ElaTextType::Body);
+    descText->setWordWrap(false);
+    buttonLayout->addWidget(descText);
     buttonLayout->addStretch();
-    mainLayout->addLayout(buttonLayout);
+    createButton_ = new ElaPushButton("创建文件", this);
+    UiHelper::stylePrimaryButton(createButton_);
+    connect(createButton_, &ElaPushButton::clicked, this, &FilePage::onCreateFileClicked);
+    buttonLayout->addWidget(createButton_);
+    refreshButton_ = new ElaPushButton("刷新", this);
+    UiHelper::styleDefaultButton(refreshButton_);
+    connect(refreshButton_, &ElaPushButton::clicked, this, &FilePage::onRefreshClicked);
+    buttonLayout->addWidget(refreshButton_);
 
     // 文件列表表格
     fileTable_ = new QTableWidget(this);
     fileTable_->setColumnCount(3);
     fileTable_->setHorizontalHeaderLabels({"文件名", "大小", "操作"});
-    fileTable_->verticalHeader()->setVisible(false);
-    fileTable_->verticalHeader()->setDefaultSectionSize(36);
     fileTable_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     fileTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     fileTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
-    fileTable_->setSelectionBehavior(QAbstractItemView::SelectRows);
     fileTable_->setSelectionMode(QAbstractItemView::SingleSelection);
-    fileTable_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    mainLayout->addWidget(fileTable_);
+    UiHelper::styleTable(fileTable_);
+
+    // 组装到中心区域
+    auto* centralWidget = new QWidget(this);
+    auto* centerLayout = new QVBoxLayout(centralWidget);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    centerLayout->setSpacing(UiHelper::kSpaceMD);
+    centerLayout->addWidget(selectorArea);
+    centerLayout->addWidget(buttonArea);
+    centerLayout->addWidget(fileTable_, 1);
+    addCentralWidget(centralWidget, true, true, 0);
 
     // 初始状态：禁用按钮
     createButton_->setEnabled(false);
@@ -152,7 +161,8 @@ void FilePage::loadFiles() {
 
     auto result = FileService::instance().enumFiles(currentDevice_, currentApp_);
     if (result.isErr()) {
-        QMessageBox::warning(this, "错误", "获取文件列表失败：" + result.error().message());
+        ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
+                           "获取文件列表失败：" + result.error().message(), 3000, this);
         createButton_->setEnabled(false);
         return;
     }
@@ -177,14 +187,16 @@ void FilePage::loadFiles() {
         buttonLayout->setContentsMargins(5, 2, 5, 2);
         buttonLayout->setSpacing(5);
 
-        auto* readBtn = new QPushButton("读取", buttonWidget);
+        auto* readBtn = new ElaPushButton("读取", buttonWidget);
+        UiHelper::styleLinkButton(readBtn);
         readBtn->setProperty("fileName", files[i]);
-        connect(readBtn, &QPushButton::clicked, this, &FilePage::onReadFileClicked);
+        connect(readBtn, &ElaPushButton::clicked, this, &FilePage::onReadFileClicked);
         buttonLayout->addWidget(readBtn);
 
-        auto* deleteBtn = new QPushButton("删除", buttonWidget);
+        auto* deleteBtn = new ElaPushButton("删除", buttonWidget);
+        UiHelper::styleDangerLinkButton(deleteBtn);
         deleteBtn->setProperty("fileName", files[i]);
-        connect(deleteBtn, &QPushButton::clicked, this, &FilePage::onDeleteFileClicked);
+        connect(deleteBtn, &ElaPushButton::clicked, this, &FilePage::onDeleteFileClicked);
         buttonLayout->addWidget(deleteBtn);
 
         buttonLayout->addStretch();
@@ -233,7 +245,8 @@ void FilePage::onCreateFileClicked() {
         // 读取本地文件内容
         QFile file(filePath);
         if (!file.open(QIODevice::ReadOnly)) {
-            QMessageBox::warning(this, "错误", "无法读取文件：" + file.errorString());
+            ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
+                               "无法读取文件：" + file.errorString(), 3000, this);
             return;
         }
         QByteArray fileData = file.readAll();
@@ -243,11 +256,12 @@ void FilePage::onCreateFileClicked() {
         auto result = FileService::instance().writeFile(currentDevice_, currentApp_,
                                                         fileName, fileData);
         if (result.isErr()) {
-            QMessageBox::warning(this, "错误", "创建文件失败：" + result.error().message());
+            ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
+                               "创建文件失败：" + result.error().message(), 3000, this);
             return;
         }
 
-        QMessageBox::information(this, "成功", "文件创建成功");
+        ElaMessageBar::success(ElaMessageBarType::TopRight, "成功", "文件创建成功", 2000, this);
         loadFiles();
     }
 }
@@ -272,21 +286,24 @@ void FilePage::onReadFileClicked() {
     // 读取设备文件
     auto result = FileService::instance().readFile(currentDevice_, currentApp_, fileName);
     if (result.isErr()) {
-        QMessageBox::warning(this, "错误", "读取文件失败：" + result.error().message());
+        ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
+                           "读取文件失败：" + result.error().message(), 3000, this);
         return;
     }
 
     // 保存到本地
     QFile file(savePath);
     if (!file.open(QIODevice::WriteOnly)) {
-        QMessageBox::warning(this, "错误", "保存文件失败：" + file.errorString());
+        ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
+                           "保存文件失败：" + file.errorString(), 3000, this);
         return;
     }
 
     file.write(result.value());
     file.close();
 
-    QMessageBox::information(this, "成功", "文件已保存到：" + savePath);
+    ElaMessageBar::success(ElaMessageBarType::TopRight, "成功",
+                           "文件已保存到：" + savePath, 3000, this);
 }
 
 void FilePage::onDeleteFileClicked() {
@@ -300,22 +317,29 @@ void FilePage::onDeleteFileClicked() {
         return;
     }
 
-    // 二次确认
-    auto reply = QMessageBox::question(this, "确认删除",
-                                       QString("确定要删除文件 \"%1\" 吗？此操作不可恢复！").arg(fileName),
-                                       QMessageBox::Yes | QMessageBox::No);
-    if (reply != QMessageBox::Yes) {
-        return;
-    }
+    // 二次确认（使用 ElaContentDialog）
+    auto* confirmDialog = new ElaContentDialog(this);
+    confirmDialog->setLeftButtonText("取消");
+    confirmDialog->setMiddleButtonText("");
+    confirmDialog->setRightButtonText("删除");
 
-    auto result = FileService::instance().deleteFile(currentDevice_, currentApp_, fileName);
-    if (result.isErr()) {
-        QMessageBox::warning(this, "错误", "删除文件失败：" + result.error().message());
-        return;
-    }
+    // 保存当前上下文用于回调
+    QString dev = currentDevice_;
+    QString app = currentApp_;
 
-    QMessageBox::information(this, "成功", "文件已删除");
-    loadFiles();
+    connect(confirmDialog, &ElaContentDialog::rightButtonClicked, this,
+            [this, dev, app, fileName]() {
+                auto result = FileService::instance().deleteFile(dev, app, fileName);
+                if (result.isErr()) {
+                    ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
+                                       "删除文件失败：" + result.error().message(), 3000, this);
+                    return;
+                }
+                ElaMessageBar::success(ElaMessageBarType::TopRight, "成功", "文件已删除", 2000, this);
+                loadFiles();
+            });
+
+    confirmDialog->exec();
 }
 
 void FilePage::onRefreshClicked() {

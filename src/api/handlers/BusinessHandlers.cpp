@@ -20,7 +20,7 @@ namespace wekey {
 namespace api {
 
 HttpResponse BusinessHandlers::handleEnumDev(const HttpRequest& /*request*/) {
-    auto result = DeviceService::instance().enumDevices();
+    auto result = DeviceService::instance().enumDevices(false, false);
     HttpResponse resp;
     if (result.isErr()) {
         QJsonObject body;
@@ -63,7 +63,7 @@ HttpResponse BusinessHandlers::handleLogin(const HttpRequest& request) {
         return resp;
     }
 
-    auto result = AppService::instance().login(req.serialNumber, req.appName, req.role, req.pin);
+    auto result = AppService::instance().login(req.serialNumber, req.appName, req.role, req.pin, false);
 
     HttpResponse resp;
     QJsonObject body;

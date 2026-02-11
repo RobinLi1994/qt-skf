@@ -5,9 +5,10 @@
 
 #pragma once
 
-#include <QMenu>
 #include <QObject>
 #include <QSystemTrayIcon>
+
+#include <ElaMenu.h>
 
 namespace wekey {
 
@@ -19,7 +20,7 @@ public:
     ~SystemTray() override = default;
 
     QSystemTrayIcon* trayIcon() const;
-    QMenu* trayMenu() const;
+    ElaMenu* trayMenu() const;
 
 signals:
     void showRequested();
@@ -29,7 +30,7 @@ private:
     void setupMenu();
 
     QSystemTrayIcon* trayIcon_ = nullptr;
-    QMenu* trayMenu_ = nullptr;
+    ElaMenu* trayMenu_ = nullptr;
     QAction* showAction_ = nullptr;
     QAction* exitAction_ = nullptr;
 };

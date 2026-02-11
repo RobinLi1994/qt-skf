@@ -27,8 +27,9 @@ public:
     Result<QList<AppInfo>> enumApps(const QString& devName);
     Result<void> createApp(const QString& devName, const QString& appName, const QVariantMap& args);
     Result<void> deleteApp(const QString& devName, const QString& appName);
-    Result<void> login(const QString& devName, const QString& appName, const QString& role, const QString& pin);
-    Result<void> logout(const QString& devName, const QString& appName);
+    Result<void> login(const QString& devName, const QString& appName, const QString& role, const QString& pin,
+                       bool emitSignals = true);
+    Result<void> logout(const QString& devName, const QString& appName, bool emitSignals = true);
     Result<void> changePin(const QString& devName, const QString& appName, const QString& role,
                            const QString& oldPin, const QString& newPin);
     Result<void> unlockPin(const QString& devName, const QString& appName, const QString& adminPin,

@@ -7,6 +7,8 @@
 
 #include <QIcon>
 
+#include <ElaMenu.h>
+
 namespace wekey {
 
 SystemTray::SystemTray(QObject* parent) : QObject(parent) {
@@ -28,17 +30,17 @@ SystemTray::SystemTray(QObject* parent) : QObject(parent) {
 
 QSystemTrayIcon* SystemTray::trayIcon() const { return trayIcon_; }
 
-QMenu* SystemTray::trayMenu() const { return trayMenu_; }
+ElaMenu* SystemTray::trayMenu() const { return trayMenu_; }
 
 void SystemTray::setupMenu() {
-    trayMenu_ = new QMenu;
+    trayMenu_ = new ElaMenu;
 
-    showAction_ = trayMenu_->addAction("显示主窗口");
+    showAction_ = trayMenu_->addElaIconAction(ElaIconType::WindowRestore, "显示主窗口");
     connect(showAction_, &QAction::triggered, this, &SystemTray::showRequested);
 
     trayMenu_->addSeparator();
 
-    exitAction_ = trayMenu_->addAction("退出");
+    exitAction_ = trayMenu_->addElaIconAction(ElaIconType::ArrowRightFromBracket, "退出");
     connect(exitAction_, &QAction::triggered, this, &SystemTray::exitRequested);
 
     trayIcon_->setContextMenu(trayMenu_);

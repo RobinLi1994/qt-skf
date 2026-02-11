@@ -7,8 +7,9 @@
 
 #include <QDialog>
 #include <QLabel>
-#include <QLineEdit>
-#include <QRadioButton>
+
+#include <ElaLineEdit.h>
+#include <ElaRadioButton.h>
 
 namespace wekey {
 
@@ -18,9 +19,9 @@ class LoginDialog : public QDialog {
 public:
     explicit LoginDialog(QWidget* parent = nullptr);
 
-    QLineEdit* pinEdit() const;
-    QRadioButton* userRadio() const;
-    QRadioButton* adminRadio() const;
+    ElaLineEdit* pinEdit() const;
+    ElaRadioButton* userRadio() const;
+    ElaRadioButton* adminRadio() const;
     QLabel* retryLabel() const;
 
     void setRetryCount(int count);
@@ -30,9 +31,9 @@ public:
 private:
     void setupUi();
 
-    QLineEdit* pinEdit_ = nullptr;
-    QRadioButton* userRadio_ = nullptr;
-    QRadioButton* adminRadio_ = nullptr;
+    ElaLineEdit* pinEdit_ = nullptr;
+    ElaRadioButton* userRadio_ = nullptr;
+    ElaRadioButton* adminRadio_ = nullptr;
     QLabel* retryLabel_ = nullptr;
 };
 

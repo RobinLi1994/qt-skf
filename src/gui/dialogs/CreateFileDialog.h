@@ -7,12 +7,12 @@
 
 #pragma once
 
-#include <QComboBox>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QLabel>
-#include <QLineEdit>
-#include <QPushButton>
+
+#include <ElaComboBox.h>
+#include <ElaLineEdit.h>
+#include <ElaPushButton.h>
 
 namespace wekey {
 
@@ -35,13 +35,14 @@ private slots:
 private:
     void setupUi();
 
-    QLineEdit* nameEdit_ = nullptr;
-    QLineEdit* pathEdit_ = nullptr;
-    QPushButton* browseButton_ = nullptr;
-    QComboBox* readRightsCombo_ = nullptr;
-    QComboBox* writeRightsCombo_ = nullptr;
+    ElaLineEdit* nameEdit_ = nullptr;
+    ElaLineEdit* pathEdit_ = nullptr;
+    ElaPushButton* browseButton_ = nullptr;
+    ElaComboBox* readRightsCombo_ = nullptr;
+    ElaComboBox* writeRightsCombo_ = nullptr;
     QLabel* sizeLabel_ = nullptr;
-    QDialogButtonBox* buttonBox_ = nullptr;
+    ElaPushButton* okButton_ = nullptr;
+    ElaPushButton* cancelButton_ = nullptr;
 
     static constexpr qint64 MAX_FILE_SIZE = 8192;  // 8KB
 };

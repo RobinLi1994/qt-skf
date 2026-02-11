@@ -10,6 +10,8 @@
 #include <QString>
 #include <QWidget>
 
+#include <ElaMessageBar.h>
+
 #include "common/Error.h"
 
 namespace wekey {

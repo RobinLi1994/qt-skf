@@ -7,14 +7,15 @@
 
 #pragma once
 
-#include <QWidget>
-#include <QComboBox>
 #include <QTableWidget>
-#include <QPushButton>
+
+#include <ElaComboBox.h>
+#include <ElaPushButton.h>
+#include <ElaScrollPage.h>
 
 namespace wekey {
 
-class FilePage : public QWidget {
+class FilePage : public ElaScrollPage {
     Q_OBJECT
 
 public:
@@ -37,13 +38,13 @@ private:
     void loadApps();
     void loadFiles();
 
-    QComboBox* deviceComboBox_ = nullptr;
-    QComboBox* appComboBox_ = nullptr;
+    ElaComboBox* deviceComboBox_ = nullptr;
+    ElaComboBox* appComboBox_ = nullptr;
     QTableWidget* fileTable_ = nullptr;
-    QPushButton* createButton_ = nullptr;
-    QPushButton* readButton_ = nullptr;
-    QPushButton* deleteButton_ = nullptr;
-    QPushButton* refreshButton_ = nullptr;
+    ElaPushButton* createButton_ = nullptr;
+    ElaPushButton* readButton_ = nullptr;
+    ElaPushButton* deleteButton_ = nullptr;
+    ElaPushButton* refreshButton_ = nullptr;
 
     QString currentDevice_;
     QString currentApp_;

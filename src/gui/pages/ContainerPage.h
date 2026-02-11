@@ -5,23 +5,24 @@
 
 #pragma once
 
-#include <QComboBox>
-#include <QPushButton>
 #include <QTableWidget>
-#include <QWidget>
+
+#include <ElaComboBox.h>
+#include <ElaPushButton.h>
+#include <ElaScrollPage.h>
 
 namespace wekey {
 
-class ContainerPage : public QWidget {
+class ContainerPage : public ElaScrollPage {
     Q_OBJECT
 
 public:
     explicit ContainerPage(QWidget* parent = nullptr);
 
-    QComboBox* deviceCombo() const;
-    QComboBox* appCombo() const;
+    ElaComboBox* deviceCombo() const;
+    ElaComboBox* appCombo() const;
     QTableWidget* table() const;
-    QPushButton* createButton() const;
+    ElaPushButton* createButton() const;
 
     void refreshDevices();
     void refreshApps();
@@ -39,10 +40,10 @@ private:
     QString currentDevice() const;
     QString currentApp() const;
 
-    QComboBox* deviceCombo_ = nullptr;
-    QComboBox* appCombo_ = nullptr;
+    ElaComboBox* deviceCombo_ = nullptr;
+    ElaComboBox* appCombo_ = nullptr;
     QTableWidget* table_ = nullptr;
-    QPushButton* createButton_ = nullptr;
+    ElaPushButton* createButton_ = nullptr;
     bool refreshingDevices_ = false;
     bool refreshingApps_ = false;
     bool refreshingContainers_ = false;

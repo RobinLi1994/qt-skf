@@ -5,6 +5,8 @@
 
 #include <QMessageBox>
 
+#include <ElaApplication.h>
+
 #include "api/ApiRouter.h"
 #include "api/HttpServer.h"
 #include "api/handlers/PublicHandlers.h"
@@ -17,6 +19,9 @@ using namespace wekey;
 
 int main(int argc, char* argv[]) {
     Application app(argc, argv);
+
+    // 初始化 ElaWidgetTools 主题引擎
+    eApp->init();
 
     if (!app.initialize()) {
         QMessageBox::critical(nullptr, "错误", "应用程序初始化失败");

@@ -6,23 +6,26 @@
 #include "DevicePage.h"
 
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
-#include <QLabel>
-#include <QLineEdit>
-#include <QPushButton>
 #include <QVBoxLayout>
 
+#include <ElaLineEdit.h>
+#include <ElaPushButton.h>
+#include <ElaScrollPageArea.h>
+#include <ElaText.h>
+
+#include "gui/UiHelper.h"
 #include "core/device/DeviceService.h"
 #include "gui/dialogs/MessageBox.h"
 #include "plugin/PluginManager.h"
 
 namespace wekey {
 
-DevicePage::DevicePage(QWidget* parent) : QWidget(parent) {
+DevicePage::DevicePage(QWidget* parent) : ElaScrollPage(parent) {
+    setWindowTitle("设备管理");
+    setTitleVisible(false);
     setupUi();
     connectSignals();
     refreshTable();
@@ -30,48 +33,67 @@ DevicePage::DevicePage(QWidget* parent) : QWidget(parent) {
 
 QTableWidget* DevicePage::table() const { return table_; }
 
-QPushButton* DevicePage::refreshButton() const { return refreshButton_; }
+ElaPushButton* DevicePage::refreshButton() const { return refreshButton_; }
 
-QGroupBox* DevicePage::detailsGroup() const { return detailsGroup_; }
+ElaScrollPageArea* DevicePage::detailsGroup() const { return detailsGroup_; }
 
 void DevicePage::setupUi() {
-    auto* layout = new QVBoxLayout(this);
-
-    auto* headerLayout = new QHBoxLayout;
-    auto* titleLabel = new QLabel("设备管理");
-    titleLabel->setObjectName("pageTitle");
-    headerLayout->addWidget(titleLabel);
+    // 操作栏
+    auto* headerArea = new ElaScrollPageArea(this);
+    UiHelper::styleCard(headerArea);
+    auto* headerLayout = new QHBoxLayout(headerArea);
+    auto* descText = new ElaText("查看和管理已连接的 SKF 设备", this);
+    descText->setTextStyle(ElaTextType::Body);
+    descText->setWordWrap(false);
+    headerLayout->addWidget(descText);
     headerLayout->addStretch();
-    refreshButton_ = new QPushButton("刷新");
-    refreshButton_->setObjectName("secondaryButton");
+    refreshButton_ = new ElaPushButton("刷新", this);
+    UiHelper::styleDefaultButton(refreshButton_);
     headerLayout->addWidget(refreshButton_);
-    layout->addLayout(headerLayout);
 
-    table_ = new QTableWidget(0, 4);
+    // 表格
+    table_ = new QTableWidget(0, 4, this);
     table_->setHorizontalHeaderLabels({"序列号", "标签", "制造商", "操作"});
-    table_->verticalHeader()->setVisible(false);
-    table_->verticalHeader()->setDefaultSectionSize(36);
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-    table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+    table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
-    table_->setSelectionBehavior(QAbstractItemView::SelectRows);
-    table_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    layout->addWidget(table_);
+    UiHelper::styleTable(table_);
 
-    detailsGroup_ = new QGroupBox("设备详情");
-    auto* detailsLayout = new QFormLayout(detailsGroup_);
-    manufacturerValue_ = new QLabel("-");
-    hwVersionValue_ = new QLabel("-");
-    fwVersionValue_ = new QLabel("-");
-    detailsLayout->addRow("制造商:", manufacturerValue_);
-    detailsLayout->addRow("硬件版本:", hwVersionValue_);
-    detailsLayout->addRow("固件版本:", fwVersionValue_);
-    layout->addWidget(detailsGroup_);
+    // 设备详情
+    detailsGroup_ = new ElaScrollPageArea(this);
+    UiHelper::styleCard(detailsGroup_);
+    auto* detailsLayout = new QVBoxLayout(detailsGroup_);
+    auto* detailsTitle = new ElaText("设备详情", this);
+    detailsTitle->setTextStyle(ElaTextType::BodyStrong);
+    detailsLayout->addWidget(detailsTitle);
+
+    auto* detailsForm = new QFormLayout;
+    detailsForm->setSpacing(UiHelper::kSpaceSM);
+    manufacturerValue_ = new ElaText("-", this);
+    manufacturerValue_->setTextStyle(ElaTextType::Body);
+    hwVersionValue_ = new ElaText("-", this);
+    hwVersionValue_->setTextStyle(ElaTextType::Body);
+    fwVersionValue_ = new ElaText("-", this);
+    fwVersionValue_->setTextStyle(ElaTextType::Body);
+    detailsForm->addRow("制造商:", manufacturerValue_);
+    detailsForm->addRow("硬件版本:", hwVersionValue_);
+    detailsForm->addRow("固件版本:", fwVersionValue_);
+    detailsLayout->addLayout(detailsForm);
+
+    // 组装到中心区域
+    auto* centralWidget = new QWidget(this);
+    auto* centerLayout = new QVBoxLayout(centralWidget);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    centerLayout->setSpacing(UiHelper::kSpaceMD);
+    centerLayout->addWidget(headerArea);
+    centerLayout->addWidget(table_, 1);
+    centerLayout->addWidget(detailsGroup_);
+    addCentralWidget(centralWidget, true, true, 0);
 }
 
 void DevicePage::connectSignals() {
-    connect(refreshButton_, &QPushButton::clicked, this, &DevicePage::refreshTable);
+    connect(refreshButton_, &ElaPushButton::clicked, this, &DevicePage::refreshTable);
 
     auto& ds = DeviceService::instance();
     connect(&ds, &DeviceService::deviceListChanged, this, &DevicePage::refreshTable);
@@ -116,16 +138,16 @@ void DevicePage::refreshTable() {
         auto* actionLayout = new QHBoxLayout(actionWidget);
         actionLayout->setContentsMargins(2, 2, 2, 2);
 
-        auto* setLabelBtn = new QPushButton("设置标签");
-        setLabelBtn->setObjectName("setLabelButton");
-        connect(setLabelBtn, &QPushButton::clicked, this, [this, name = dev.deviceName]() {
+        auto* setLabelBtn = new ElaPushButton("设置标签");
+        UiHelper::styleLinkButton(setLabelBtn);
+        connect(setLabelBtn, &ElaPushButton::clicked, this, [this, name = dev.deviceName]() {
             onSetLabel(name);
         });
         actionLayout->addWidget(setLabelBtn);
 
-        auto* changeAuthBtn = new QPushButton("修改认证");
-        changeAuthBtn->setObjectName("changeAuthButton");
-        connect(changeAuthBtn, &QPushButton::clicked, this, [this, name = dev.deviceName]() {
+        auto* changeAuthBtn = new ElaPushButton("修改认证");
+        UiHelper::styleLinkButton(changeAuthBtn);
+        connect(changeAuthBtn, &ElaPushButton::clicked, this, [this, name = dev.deviceName]() {
             onChangeAuth(name);
         });
         actionLayout->addWidget(changeAuthBtn);
@@ -151,12 +173,33 @@ void DevicePage::updateDetails(int row) {
 }
 
 void DevicePage::onSetLabel(const QString& devName) {
-    bool ok = false;
-    QString newLabel = QInputDialog::getText(this, "设置设备标签", "新标签:", QLineEdit::Normal,
-                                             QString(), &ok);
-    if (!ok || newLabel.isEmpty()) {
+    auto* dialog = new QDialog(this);
+    dialog->setWindowTitle("设置设备标签");
+    dialog->setMinimumWidth(300);
+
+    auto* layout = new QVBoxLayout(dialog);
+    auto* labelEdit = new ElaLineEdit(dialog);
+    labelEdit->setPlaceholderText("请输入新标签");
+    layout->addWidget(labelEdit);
+
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    auto* cancelBtn = new ElaPushButton("取消", dialog);
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    btnLayout->addWidget(cancelBtn);
+    btnLayout->addWidget(okBtn);
+    layout->addLayout(btnLayout);
+
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
+
+    if (dialog->exec() != QDialog::Accepted || labelEdit->text().isEmpty()) {
+        dialog->deleteLater();
         return;
     }
+
+    QString newLabel = labelEdit->text();
+    dialog->deleteLater();
 
     auto result = DeviceService::instance().setDeviceLabel(devName, newLabel);
     if (!result.isOk()) {
@@ -169,20 +212,28 @@ void DevicePage::onSetLabel(const QString& devName) {
 void DevicePage::onChangeAuth(const QString& devName) {
     auto* dialog = new QDialog(this);
     dialog->setWindowTitle("修改设备认证密钥");
+    dialog->setMinimumWidth(350);
 
-    auto* formLayout = new QFormLayout(dialog);
-    auto* oldPinEdit = new QLineEdit;
+    auto* layout = new QVBoxLayout(dialog);
+    auto* formLayout = new QFormLayout;
+    auto* oldPinEdit = new ElaLineEdit(dialog);
     oldPinEdit->setEchoMode(QLineEdit::Password);
     formLayout->addRow("旧密钥:", oldPinEdit);
-    auto* newPinEdit = new QLineEdit;
+    auto* newPinEdit = new ElaLineEdit(dialog);
     newPinEdit->setEchoMode(QLineEdit::Password);
     formLayout->addRow("新密钥:", newPinEdit);
+    layout->addLayout(formLayout);
 
-    auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    formLayout->addRow(buttonBox);
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    auto* cancelBtn = new ElaPushButton("取消", dialog);
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    btnLayout->addWidget(cancelBtn);
+    btnLayout->addWidget(okBtn);
+    layout->addLayout(btnLayout);
 
-    connect(buttonBox, &QDialogButtonBox::accepted, dialog, &QDialog::accept);
-    connect(buttonBox, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
 
     if (dialog->exec() != QDialog::Accepted) {
         dialog->deleteLater();
