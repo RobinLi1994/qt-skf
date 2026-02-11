@@ -69,10 +69,11 @@ if(WIN32)
 endif()
 
 # macOS 特定设置
-# TODO: 创建 Info.plist.in 后启用
-# if(APPLE)
-#     set_target_properties(wekey-skf PROPERTIES
-#         MACOSX_BUNDLE TRUE
-#         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/resources/Info.plist.in
-#     )
-# endif()
+if(APPLE)
+    set_target_properties(wekey-skf PROPERTIES
+        MACOSX_BUNDLE TRUE
+        MACOSX_BUNDLE_BUNDLE_NAME "WekeySkf"
+        MACOSX_BUNDLE_EXECUTABLE_NAME "wekey-skf"
+        MACOSX_BUNDLE_INFO_PLIST ${CMAKE_SOURCE_DIR}/resources/Info.plist.in
+    )
+endif()

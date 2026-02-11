@@ -35,28 +35,33 @@ echo "--- Step 2: Prepare Distribution ---"
 rm -rf "${DIST_DIR}"
 mkdir -p "${DIST_DIR}"
 
+APP_BUNDLE="${BUILD_DIR}/src/app/${APP_NAME}.app"
 BINARY="${BUILD_DIR}/src/app/${APP_NAME}"
-if [ ! -f "${BINARY}" ]; then
-    echo "ERROR: Binary not found at ${BINARY}"
-    exit 1
-fi
 
-cp "${BINARY}" "${DIST_DIR}/"
+# 检查是否是 .app bundle
+if [ -d "${APP_BUNDLE}" ]; then
+    echo "Found .app bundle: ${APP_BUNDLE}"
+    cp -R "${APP_BUNDLE}" "${DIST_DIR}/"
 
-# ==============================================================================
-# 3. macdeployqt (打包 Qt 依赖)
-# ==============================================================================
-echo "--- Step 3: Deploy Qt Dependencies ---"
-if command -v macdeployqt &>/dev/null; then
-    # 如果是 .app bundle
-    if [ -d "${BUILD_DIR}/src/app/${APP_NAME}.app" ]; then
-        cp -R "${BUILD_DIR}/src/app/${APP_NAME}.app" "${DIST_DIR}/"
-        macdeployqt "${DIST_DIR}/${APP_NAME}.app"
+    # ==============================================================================
+    # 3. macdeployqt (打包 Qt 依赖)
+    # ==============================================================================
+    echo "--- Step 3: Deploy Qt Dependencies ---"
+    if command -v macdeployqt &>/dev/null; then
+        macdeployqt "${DIST_DIR}/${APP_NAME}.app" -verbose=2
+        echo "Qt dependencies bundled successfully"
     else
-        echo "WARN: No .app bundle found, skipping macdeployqt"
+        echo "ERROR: macdeployqt not found, please install Qt"
+        exit 1
     fi
+elif [ -f "${BINARY}" ]; then
+    echo "Found standalone binary: ${BINARY}"
+    cp "${BINARY}" "${DIST_DIR}/"
+    echo "WARN: No .app bundle, Qt dependencies not bundled"
 else
-    echo "WARN: macdeployqt not found, skipping Qt dependency bundling"
+    echo "ERROR: Neither .app bundle nor binary found"
+    echo "Expected: ${APP_BUNDLE} or ${BINARY}"
+    exit 1
 fi
 
 # ==============================================================================
@@ -68,9 +73,38 @@ if [ -d "vendor" ]; then
 fi
 
 # ==============================================================================
-# 5. 创建 DMG
+# 5. 代码签名 (Ad-hoc 签名用于本地测试)
 # ==============================================================================
-echo "--- Step 5: Create DMG ---"
+echo "--- Step 5: Code Signing ---"
+if [ -d "${DIST_DIR}/${APP_NAME}.app" ]; then
+    echo "Signing application bundle with ad-hoc signature..."
+
+    # 先签名所有框架和插件
+    find "${DIST_DIR}/${APP_NAME}.app/Contents/Frameworks" -type f -name "*.dylib" -o -name "*.framework" 2>/dev/null | while read -r lib; do
+        codesign --force --sign - "$lib" 2>/dev/null || true
+    done
+
+    find "${DIST_DIR}/${APP_NAME}.app/Contents/PlugIns" -type f -name "*.dylib" 2>/dev/null | while read -r plugin; do
+        codesign --force --sign - "$plugin" 2>/dev/null || true
+    done
+
+    # 最后签名整个 .app bundle（deep sign）
+    codesign --force --deep --sign - "${DIST_DIR}/${APP_NAME}.app"
+
+    # 验证签名
+    if codesign --verify --deep --strict "${DIST_DIR}/${APP_NAME}.app" 2>&1; then
+        echo "✓ Code signing successful"
+    else
+        echo "⚠ Code signing verification failed, but continuing..."
+    fi
+else
+    echo "Skipping code signing (no .app bundle)"
+fi
+
+# ==============================================================================
+# 6. 创建 DMG
+# ==============================================================================
+echo "--- Step 6: Create DMG ---"
 rm -f "${DMG_NAME}"
 hdiutil create -volname "${APP_NAME}" \
     -srcfolder "${DIST_DIR}" \
