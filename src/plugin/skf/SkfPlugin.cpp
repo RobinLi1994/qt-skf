@@ -1462,6 +1462,7 @@ Result<CertInfo> SkfPlugin::getCertInfo(const QString& devName, const QString& a
 
 Result<QByteArray> SkfPlugin::sign(const QString& devName, const QString& appName, const QString& containerName,
                                     const QByteArray& data, const QString& /*algorithm*/) {
+
     QMutexLocker locker(&mutex_);
 
     auto devResult = openDevice(devName);
@@ -1475,125 +1476,168 @@ Result<QByteArray> SkfPlugin::sign(const QString& devName, const QString& appNam
         return Result<QByteArray>::err(containerResult.error());
     }
 
-    if (!lib_->ECCSignData) {
+    // 获取容器类型：1=RSA, 2=SM2
+    skf::ULONG containerType = 0;
+    if (lib_->GetContainerType) {
+        skf::ULONG ret = lib_->GetContainerType(containerResult.value(), &containerType);
+        if (ret != skf::SAR_OK) {
+            qWarning() << "[sign] GetContainerType failed, ret:" << ret;
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_GetContainerType"));
+        }
+    } else {
         closeContainerHandle(devName, appName, containerName);
         return Result<QByteArray>::err(
-            Error(Error::PluginLoadFailed, "SKF_ECCSignData not available", "SkfPlugin::sign"));
+            Error(Error::PluginLoadFailed, "SKF_GetContainerType not available", "SkfPlugin::sign"));
     }
 
-    // 获取签名公钥用于 SM2 预处理
-    skf::ECCPUBLICKEYBLOB pubKey;
-    std::memset(&pubKey, 0, sizeof(pubKey));
-    skf::ULONG pubKeyLen = sizeof(pubKey);
-    
-    if (lib_->ExportPublicKey) {
-        skf::ULONG ret = lib_->ExportPublicKey(containerResult.value(), true,
-            reinterpret_cast<skf::BYTE*>(&pubKey), &pubKeyLen);
-        if (ret != skf::SAR_OK) {
-            // 导出公钥失败，继续尝试不带公钥的哈希
-            std::memset(&pubKey, 0, sizeof(pubKey));
+    qDebug() << "[sign] containerType:" << containerType << "(1=RSA, 2=SM2)";
+
+    bool isSm2 = (containerType == 2);
+
+    if (!lib_->DigestInit || !lib_->Digest) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QByteArray>::err(
+            Error(Error::PluginLoadFailed, "SKF_DigestInit/Digest not available", "SkfPlugin::sign"));
+    }
+
+    if (isSm2) {
+        // === SM2 签名：SM3 哈希（含 SM2 预处理）+ ECCSignData ===
+        if (!lib_->ECCSignData) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(
+                Error(Error::PluginLoadFailed, "SKF_ECCSignData not available", "SkfPlugin::sign"));
         }
-    }
 
-    // 使用 SKF 哈希函数计算 SM3 哈希（包含 SM2 预处理）
-    QByteArray digest(32, 0);  // SM3 哈希结果 32 字节
-    
-    if (lib_->DigestInit && lib_->Digest) {
+        // 导出签名公钥用于 SM2 预处理
+        skf::ECCPUBLICKEYBLOB pubKey;
+        std::memset(&pubKey, 0, sizeof(pubKey));
+        skf::ULONG pubKeyLen = sizeof(pubKey);
+
+        if (lib_->ExportPublicKey) {
+            skf::ULONG ret = lib_->ExportPublicKey(containerResult.value(), true,
+                reinterpret_cast<skf::BYTE*>(&pubKey), &pubKeyLen);
+            if (ret != skf::SAR_OK) {
+                std::memset(&pubKey, 0, sizeof(pubKey));
+            }
+        }
+
+        // SM3 哈希初始化（含 SM2 预处理：公钥 + 默认 ID）
         skf::HANDLE hHash = nullptr;
-        // 默认用户 ID: "1234567812345678"
         const char* defaultId = "1234567812345678";
         skf::ULONG idLen = 16;
 
-        // 初始化哈希，传入公钥和用户 ID 进行 SM2 预处理
-
         skf::ULONG ret = lib_->DigestInit(
-            devResult.value(),
-            skf::SGD_SM3,
+            devResult.value(), skf::SGD_SM3,
             pubKey.bitLen > 0 ? &pubKey : nullptr,
             const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(defaultId)),
-            idLen,
-            &hHash);
-        
-        if (ret == skf::SAR_OK && hHash) {
-            skf::ULONG digestLen = 32;
-            ret = lib_->Digest(
-                hHash,
-                const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(data.constData())),
-                static_cast<skf::ULONG>(data.size()),
-                reinterpret_cast<skf::BYTE*>(digest.data()),
-                &digestLen);
-            
-            if (ret != skf::SAR_OK) {
-                closeContainerHandle(devName, appName, containerName);
-                return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_Digest"));
-            }
-        } else {
-            // 哈希初始化失败，使用软件 SM3 或返回错误
+            idLen, &hHash);
+        if (ret != skf::SAR_OK || !hHash) {
             closeContainerHandle(devName, appName, containerName);
-            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_DigestInit"));
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_DigestInit(SM3)"));
         }
-    } else {
-        // 没有哈希函数，返回错误
+
+        // 计算 SM3 哈希
+        QByteArray digest(32, 0);
+        skf::ULONG digestLen = 32;
+        ret = lib_->Digest(hHash,
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(data.constData())),
+            static_cast<skf::ULONG>(data.size()),
+            reinterpret_cast<skf::BYTE*>(digest.data()), &digestLen);
+        if (ret != skf::SAR_OK) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_Digest(SM3)"));
+        }
+
+        // ECC 签名
+        skf::ECCSIGNATUREBLOB eccSig;
+        std::memset(&eccSig, 0, sizeof(eccSig));
+        ret = lib_->ECCSignData(containerResult.value(),
+            reinterpret_cast<skf::BYTE*>(digest.data()), 32, &eccSig);
         closeContainerHandle(devName, appName, containerName);
-        return Result<QByteArray>::err(
-            Error(Error::PluginLoadFailed, "SKF_DigestInit not available", "SkfPlugin::sign"));
-    }
 
-    // 使用 32 字节哈希值进行签名
-    skf::ECCSIGNATUREBLOB signature;
-    std::memset(&signature, 0, sizeof(signature));
+        if (ret != skf::SAR_OK) {
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_ECCSignData"));
+        }
 
-    skf::ULONG ret = lib_->ECCSignData(
-        containerResult.value(),
-        reinterpret_cast<skf::BYTE*>(digest.data()),
-        32, &signature);
-    closeContainerHandle(devName, appName, containerName);
+        // 使用 OpenSSL ECDSA_SIG 编码为 DER 格式
+        QByteArray derSig = encodeEccSignatureDer(eccSig);
+        if (derSig.isEmpty()) {
+            return Result<QByteArray>::err(
+                Error(Error::Fail, "Failed to encode ECC signature DER", "SkfPlugin::sign"));
+        }
+        return Result<QByteArray>::ok(derSig);
 
+    } else {
+        // === RSA 签名：SKF 硬件 SHA-256 哈希 + PKCS#1 v1.5 DigestInfo + RSASignData ===
+        if (!lib_->RSASignData) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(
+                Error(Error::PluginLoadFailed, "SKF_RSASignData not available", "SkfPlugin::sign"));
+        }
 
-    if (ret != skf::SAR_OK) {
-        return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_ECCSignData"));
-    }
+        // 使用 SKF 硬件计算 SHA-256 哈希（RSA 不需要公钥和 ID）
+        skf::HANDLE hHash = nullptr;
+        skf::ULONG ret = lib_->DigestInit(
+            devResult.value(), skf::SGD_SHA256,
+            nullptr,   // RSA 不需要公钥
+            nullptr,   // RSA 不需要 ID
+            0, &hHash);
+        if (ret != skf::SAR_OK || !hHash) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_DigestInit(SHA256)"));
+        }
 
-    // 提取 r 和 s（从第 32 字节开始取 32 字节，与 Go 实现一致）
-    QByteArray rBytes(reinterpret_cast<const char*>(&signature.r[32]), 32);
-    QByteArray sBytes(reinterpret_cast<const char*>(&signature.s[32]), 32);
-    
-    // 去掉前导 0（big.Int 的 SetBytes 会自动处理，这里手动实现）
-    while (rBytes.size() > 1 && static_cast<unsigned char>(rBytes[0]) == 0) {
-        rBytes.remove(0, 1);
+        // 计算 SHA-256 哈希
+        QByteArray digest(32, 0);
+        skf::ULONG digestLen = 32;
+        ret = lib_->Digest(hHash,
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(data.constData())),
+            static_cast<skf::ULONG>(data.size()),
+            reinterpret_cast<skf::BYTE*>(digest.data()), &digestLen);
+        if (ret != skf::SAR_OK) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_Digest(SHA256)"));
+        }
+        digest.resize(static_cast<int>(digestLen));
+
+        qDebug() << "[sign] RSA SHA-256 digest(hex):" << digest.toHex();
+
+        // 构建 PKCS#1 v1.5 DigestInfo
+        // DigestInfo ::= SEQUENCE { AlgorithmIdentifier { OID sha256, NULL }, OCTET STRING hash }
+        static const unsigned char SHA256_DIGEST_INFO_PREFIX[] = {
+            0x30, 0x31,                                     // SEQUENCE (49 bytes)
+            0x30, 0x0D,                                     // SEQUENCE (13 bytes) - AlgorithmIdentifier
+            0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65,      // OID 2.16.840.1.101.3.4.2.1 (SHA-256)
+            0x03, 0x04, 0x02, 0x01,
+            0x05, 0x00,                                     // NULL
+            0x04, 0x20                                      // OCTET STRING (32 bytes)
+        };
+
+        QByteArray digestInfo;
+        digestInfo.append(reinterpret_cast<const char*>(SHA256_DIGEST_INFO_PREFIX),
+                         sizeof(SHA256_DIGEST_INFO_PREFIX));
+        digestInfo.append(digest);
+
+        qDebug() << "[sign] RSA DigestInfo length:" << digestInfo.size();
+
+        // RSA 硬件签名
+        QByteArray rsaSig(512, 0);  // 最大 4096 位
+        skf::ULONG rsaSigLen = static_cast<skf::ULONG>(rsaSig.size());
+        ret = lib_->RSASignData(containerResult.value(),
+            reinterpret_cast<skf::BYTE*>(digestInfo.data()),
+            static_cast<skf::ULONG>(digestInfo.size()),
+            reinterpret_cast<skf::BYTE*>(rsaSig.data()), &rsaSigLen);
+        closeContainerHandle(devName, appName, containerName);
+
+        if (ret != skf::SAR_OK) {
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_RSASignData"));
+        }
+        rsaSig.resize(static_cast<int>(rsaSigLen));
+
+        qDebug() << "[sign] RSA signature length:" << rsaSigLen;
+        return Result<QByteArray>::ok(rsaSig);
     }
-    while (sBytes.size() > 1 && static_cast<unsigned char>(sBytes[0]) == 0) {
-        sBytes.remove(0, 1);
-    }
-    
-    // ASN.1 INTEGER 编码：如果最高位是 1，需要在前面补 0（避免被解释为负数）
-    if (!rBytes.isEmpty() && (static_cast<unsigned char>(rBytes[0]) & 0x80)) {
-        rBytes.prepend('\x00');
-    }
-    if (!sBytes.isEmpty() && (static_cast<unsigned char>(sBytes[0]) & 0x80)) {
-        sBytes.prepend('\x00');
-    }
-    
-    // 构建 DER 编码: SEQUENCE { r INTEGER, s INTEGER }
-    QByteArray derContent;
-    
-    // r 的 DER 编码: 02 <length> <value>
-    derContent.append('\x02');  // INTEGER tag
-    derContent.append(static_cast<char>(rBytes.size()));
-    derContent.append(rBytes);
-    
-    // s 的 DER 编码: 02 <length> <value>
-    derContent.append('\x02');  // INTEGER tag
-    derContent.append(static_cast<char>(sBytes.size()));
-    derContent.append(sBytes);
-    
-    // SEQUENCE 包装: 30 <length> <content>
-    QByteArray derSignature;
-    derSignature.append('\x30');  // SEQUENCE tag
-    derSignature.append(static_cast<char>(derContent.size()));
-    derSignature.append(derContent);
-    
-    return Result<QByteArray>::ok(derSignature);
 }
 
 Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, const QString& containerName,

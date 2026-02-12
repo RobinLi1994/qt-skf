@@ -426,8 +426,9 @@ HttpResponse BusinessHandlers::handleSign(const HttpRequest& request) {
     }
 
     auto data = req.data.toUtf8();
+    // 签名算法由插件根据容器密钥类型自动选择（SM2→SM3, RSA→SHA256）
     auto result = CertService::instance().sign(
-        req.serialNumber, req.appName, req.containerName, data, "SM3");
+        req.serialNumber, req.appName, req.containerName, data, "");
 
     HttpResponse resp;
     QJsonObject body;

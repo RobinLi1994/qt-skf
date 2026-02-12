@@ -127,6 +127,8 @@ constexpr ULONG SGD_SM2_1 = 0x00020100;    ///< SM2-1 签名
 constexpr ULONG SGD_SM2_2 = 0x00020200;    ///< SM2-2 密钥交换
 constexpr ULONG SGD_SM2_3 = 0x00020400;    ///< SM2-3 加密
 constexpr ULONG SGD_SM3 = 0x00000001;      ///< SM3 哈希
+constexpr ULONG SGD_SHA1 = 0x00000002;     ///< SHA-1 哈希
+constexpr ULONG SGD_SHA256 = 0x00000004;   ///< SHA-256 哈希
 
 //=== 调用约定 ===
 
