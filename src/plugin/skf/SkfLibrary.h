@@ -94,8 +94,9 @@ public:
     skf::PFN_SKF_CloseContainer CloseContainer = nullptr;
     skf::PFN_SKF_GetContainerType GetContainerType = nullptr;
 
-    //=== 密钥操作函数指针 (4 个) ===
+    //=== 密钥操作函数指针 (5 个) ===
 
+    skf::PFN_SKF_ExportPublicKey ExportPublicKey = nullptr;
     skf::PFN_SKF_GenECCKeyPair GenECCKeyPair = nullptr;
     skf::PFN_SKF_ImportECCKeyPair ImportECCKeyPair = nullptr;
     skf::PFN_SKF_GenRSAKeyPair GenRSAKeyPair = nullptr;
@@ -105,6 +106,13 @@ public:
 
     skf::PFN_SKF_ImportCertificate ImportCertificate = nullptr;
     skf::PFN_SKF_ExportCertificate ExportCertificate = nullptr;
+
+    //=== 哈希函数指针 (4 个) ===
+
+    skf::PFN_SKF_DigestInit DigestInit = nullptr;
+    skf::PFN_SKF_Digest Digest = nullptr;
+    skf::PFN_SKF_DigestUpdate DigestUpdate = nullptr;
+    skf::PFN_SKF_DigestFinal DigestFinal = nullptr;
 
     //=== 签名验签函数指针 (2 个) ===
 

@@ -153,26 +153,6 @@ private slots:
         QVERIFY(json["code"].toInt() != 0);
     }
 
-    /**
-     * @brief POST /api/v1/verify 无激活模块返回错误
-     */
-    void testVerifyNoModule() {
-        QJsonObject body;
-        body["serialNumber"] = "SN12345";
-        body["appName"] = "TAGM";
-        body["containerName"] = "TrustAsia";
-        body["data"] = "dGVzdA==";
-        body["signature"] = "abcdef";
-
-        HttpRequest req;
-        req.method = HttpMethod::POST;
-        req.path = "/api/v1/verify";
-        req.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
-
-        auto resp = BusinessHandlers::handleVerify(req);
-        auto json = QJsonDocument::fromJson(resp.body.toUtf8()).object();
-        QVERIFY(json["code"].toInt() != 0);
-    }
 
     /**
      * @brief POST /api/v1/random 无激活模块返回错误

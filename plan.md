@@ -1931,7 +1931,6 @@ private:
     void handleRandom(const HttpRequest& req, HttpResponse& res);
 
     // 管理接口
-    void handleModList(const HttpRequest& req, HttpResponse& res);
     void handleModCreate(const HttpRequest& req, HttpResponse& res);
     void handleModActive(const HttpRequest& req, HttpResponse& res);
     void handleModDelete(const HttpRequest& req, HttpResponse& res);

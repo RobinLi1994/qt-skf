@@ -45,17 +45,13 @@ static constexpr int MAX_RANDOM_LENGTH = 4096;
 Result<LoginRequest> LoginRequest::fromJson(const QJsonObject& json) {
     auto r = requireJsonField(json, "serialNumber");
     if (r.isErr()) return Result<LoginRequest>::err(r.error());
-    r = requireJsonField(json, "appName");
-    if (r.isErr()) return Result<LoginRequest>::err(r.error());
-    r = requireJsonField(json, "role");
-    if (r.isErr()) return Result<LoginRequest>::err(r.error());
     r = requireJsonField(json, "pin");
     if (r.isErr()) return Result<LoginRequest>::err(r.error());
 
     LoginRequest req;
     req.serialNumber = json["serialNumber"].toString();
-    req.appName = json["appName"].toString();
-    req.role = json["role"].toString();
+    req.appName = json.value("appName").toString();
+    req.role = json.value("role").toString();
     req.pin = json["pin"].toString();
     return Result<LoginRequest>::ok(std::move(req));
 }
@@ -63,14 +59,14 @@ Result<LoginRequest> LoginRequest::fromJson(const QJsonObject& json) {
 Result<void> LoginRequest::validate() const {
     auto r = requireNonEmpty(serialNumber, "serialNumber", "LoginRequest::validate");
     if (r.isErr()) return r;
-    r = requireNonEmpty(appName, "appName", "LoginRequest::validate");
-    if (r.isErr()) return r;
-    r = requireNonEmpty(role, "role", "LoginRequest::validate");
-    if (r.isErr()) return r;
-    if (role != "user" && role != "admin") {
+
+    // appName 和 role 允许为空（将在 handler 中填充默认值）
+    // 但如果 role 不为空，必须是合法值
+    if (!role.isEmpty() && role != "user" && role != "admin") {
         return Result<void>::err(
             Error(Error::InvalidParam, "role must be 'user' or 'admin'", "LoginRequest::validate"));
     }
+
     return requireNonEmpty(pin, "pin", "LoginRequest::validate");
 }
 
@@ -156,10 +152,6 @@ Result<void> ImportCertRequest::validate() const {
 Result<ExportCertRequest> ExportCertRequest::fromQuery(const QMap<QString, QString>& query) {
     auto r = requireQueryField(query, "serialNumber");
     if (r.isErr()) return Result<ExportCertRequest>::err(r.error());
-    r = requireQueryField(query, "appName");
-    if (r.isErr()) return Result<ExportCertRequest>::err(r.error());
-    r = requireQueryField(query, "containerName");
-    if (r.isErr()) return Result<ExportCertRequest>::err(r.error());
 
     ExportCertRequest req;
     req.serialNumber = query.value("serialNumber");
@@ -232,16 +224,17 @@ Result<void> VerifyRequest::validate() const {
 Result<RandomRequest> RandomRequest::fromJson(const QJsonObject& json) {
     RandomRequest req;
     req.serialNumber = json["serialNumber"].toString();
-    req.length = json["length"].toInt(0);
+    req.count = json["count"].toInt(0);
     return Result<RandomRequest>::ok(std::move(req));
 }
 
 Result<void> RandomRequest::validate() const {
     auto r = requireNonEmpty(serialNumber, "serialNumber", "RandomRequest::validate");
     if (r.isErr()) return r;
-    if (length <= 0 || length > MAX_RANDOM_LENGTH) {
+    // count <= 0 时使用默认值，不需要校验
+    if (count > MAX_RANDOM_LENGTH) {
         return Result<void>::err(
-            Error(Error::InvalidParam, "length must be between 1 and 4096", "RandomRequest::validate"));
+            Error(Error::InvalidParam, "count must be <= 4096", "RandomRequest::validate"));
     }
     return Result<void>::ok();
 }

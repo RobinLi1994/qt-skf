@@ -33,7 +33,7 @@ using DEVHANDLE = void*;      ///< 设备句柄
 using HAPPLICATION = void*;   ///< 应用句柄
 using HCONTAINER = void*;     ///< 容器句柄
 
-//=== 常量定义 ===
+///=== 常量定义 ===
 
 constexpr int MAX_IV_LEN = 32;           ///< 最大 IV 长度
 

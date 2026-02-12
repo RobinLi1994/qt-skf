@@ -105,21 +105,23 @@ private slots:
      */
     void testCertInfo() {
         CertInfo info;
-        info.subject = "CN=Test, O=TrustAsia";
-        info.issuer = "CN=CA, O=TrustAsia";
+        info.subjectDn = "CN=Test, O=TrustAsia";
+        info.commonName = "Test";
+        info.issuerDn = "CN=CA, O=TrustAsia";
         info.serialNumber = "123456789";
         info.notBefore = QDateTime(QDate(2024, 1, 1), QTime(0, 0, 0));
         info.notAfter = QDateTime(QDate(2025, 1, 1), QTime(0, 0, 0));
-        info.algorithm = "SM2";
-        info.isSignCert = true;
+        info.certType = 1;
+        info.pubKeyHash = "abc123";
+        info.cert = "base64cert";
 
-        QCOMPARE(info.subject, QString("CN=Test, O=TrustAsia"));
-        QCOMPARE(info.issuer, QString("CN=CA, O=TrustAsia"));
+        QCOMPARE(info.subjectDn, QString("CN=Test, O=TrustAsia"));
+        QCOMPARE(info.commonName, QString("Test"));
+        QCOMPARE(info.issuerDn, QString("CN=CA, O=TrustAsia"));
         QCOMPARE(info.serialNumber, QString("123456789"));
         QCOMPARE(info.notBefore.date().year(), 2024);
         QCOMPARE(info.notAfter.date().year(), 2025);
-        QCOMPARE(info.algorithm, QString("SM2"));
-        QCOMPARE(info.isSignCert, true);
+        QCOMPARE(info.certType, 1);
     }
 
     /**
@@ -128,9 +130,9 @@ private slots:
     void testCertInfoDefaults() {
         CertInfo info;
 
-        QVERIFY(info.subject.isEmpty());
-        QVERIFY(info.issuer.isEmpty());
-        QCOMPARE(info.isSignCert, false);
+        QVERIFY(info.subjectDn.isEmpty());
+        QVERIFY(info.issuerDn.isEmpty());
+        QCOMPARE(info.certType, 0);
     }
 
     /**

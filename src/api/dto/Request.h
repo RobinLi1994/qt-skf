@@ -90,7 +90,7 @@ struct SignRequest {
     QString serialNumber;
     QString appName;
     QString containerName;
-    QString data;  // base64 编码的待签名数据
+    QString data;
 
     static Result<SignRequest> fromJson(const QJsonObject& json);
     Result<void> validate() const;
@@ -117,7 +117,7 @@ struct VerifyRequest {
  */
 struct RandomRequest {
     QString serialNumber;
-    int length;  // 随机数长度（字节）
+    int count = 0;  // 随机数长度（字节），<= 0 时使用默认值
 
     static Result<RandomRequest> fromJson(const QJsonObject& json);
     Result<void> validate() const;

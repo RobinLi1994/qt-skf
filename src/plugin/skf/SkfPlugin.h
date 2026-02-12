@@ -189,6 +189,25 @@ private:
      */
     QStringList parseNameList(const char* buffer, size_t size) const;
 
+    /**
+     * @brief 解析后的证书信息结构
+     */
+    struct ParsedCertInfo {
+        QString subjectDn;     ///< 主题 DN
+        QString commonName;    ///< 通用名称
+        QString issuerDn;      ///< 颁发者 DN
+        QString serialNumber;  ///< 序列号
+        QDateTime notBefore;   ///< 有效期开始
+        QDateTime notAfter;    ///< 有效期结束
+    };
+
+    /**
+     * @brief 解析 DER 格式的 X.509 证书
+     * @param certData 证书数据
+     * @return 解析结果
+     */
+    Result<ParsedCertInfo> parseDerCertificate(const QByteArray& certData) const;
+
     std::unique_ptr<SkfLibrary> lib_;  ///< SKF 库实例
     QMap<QString, HandleInfo> handles_;  ///< 句柄映射表
     mutable QMutex mutex_;  ///< 线程安全互斥锁

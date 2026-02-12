@@ -218,44 +218,45 @@ void TestResponse::testContainerInfoListToJson() {
 
 void TestResponse::testCertInfoToJson() {
     CertInfo info;
-    info.subject = "CN=Test";
-    info.issuer = "CN=CA";
+    info.subjectDn = "CN=Test, O=TrustAsia";
+    info.commonName = "Test";
+    info.issuerDn = "CN=CA, O=TrustAsia";
     info.serialNumber = "123456";
     info.notBefore = QDateTime::fromString("2024-01-01T00:00:00", Qt::ISODate);
     info.notAfter = QDateTime::fromString("2025-01-01T00:00:00", Qt::ISODate);
-    info.algorithm = "SM2";
+    info.certType = 1;
+    info.pubKeyHash = "abc123";
+    info.cert = "base64cert";
     info.rawData = QByteArray("cert data");
-    info.isSignCert = true;
 
     QJsonObject json = certInfoToJson(info);
 
-    QCOMPARE(json["subject"].toString(), QString("CN=Test"));
-    QCOMPARE(json["issuer"].toString(), QString("CN=CA"));
+    QCOMPARE(json["subjectDn"].toString(), QString("CN=Test, O=TrustAsia"));
+    QCOMPARE(json["commonName"].toString(), QString("Test"));
+    QCOMPARE(json["issuerDn"].toString(), QString("CN=CA, O=TrustAsia"));
     QCOMPARE(json["serialNumber"].toString(), QString("123456"));
-    QCOMPARE(json["algorithm"].toString(), QString("SM2"));
-    QCOMPARE(json["isSignCert"].toBool(), true);
-    QVERIFY(json.contains("notBefore"));
-    QVERIFY(json.contains("notAfter"));
+    QCOMPARE(json["certType"].toInt(), 1);
+    QVERIFY(json.contains("validity"));
 }
 
 void TestResponse::testCertInfoListToJson() {
     QList<CertInfo> certs;
 
     CertInfo cert1;
-    cert1.subject = "CN=Cert1";
-    cert1.isSignCert = true;
+    cert1.subjectDn = "CN=Cert1";
+    cert1.certType = 1;
     certs.append(cert1);
 
     CertInfo cert2;
-    cert2.subject = "CN=Cert2";
-    cert2.isSignCert = false;
+    cert2.subjectDn = "CN=Cert2";
+    cert2.certType = 2;
     certs.append(cert2);
 
     QJsonArray json = certInfoListToJson(certs);
 
     QCOMPARE(json.size(), 2);
-    QCOMPARE(json[0].toObject()["subject"].toString(), QString("CN=Cert1"));
-    QCOMPARE(json[1].toObject()["subject"].toString(), QString("CN=Cert2"));
+    QCOMPARE(json[0].toObject()["subjectDn"].toString(), QString("CN=Cert1"));
+    QCOMPARE(json[1].toObject()["subjectDn"].toString(), QString("CN=Cert2"));
 }
 
 // ==============================================================================

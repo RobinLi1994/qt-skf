@@ -55,14 +55,16 @@ struct ContainerInfo {
  * @brief 证书信息结构体
  */
 struct CertInfo {
-    QString subject;       ///< 主题
-    QString issuer;        ///< 颁发者
-    QString serialNumber;  ///< 序列号
+    QString subjectDn;     ///< 主题 DN
+    QString commonName;    ///< 通用名称 (CN)
+    QString issuerDn;      ///< 颁发者 DN
+    QString serialNumber;  ///< 证书序列号
     QDateTime notBefore;   ///< 有效期开始
     QDateTime notAfter;    ///< 有效期结束
-    QString algorithm;     ///< 算法
+    int certType = 0;      ///< 证书类型 (0=签名证书, 1=加密证书)
+    QString pubKeyHash;    ///< 公钥哈希
+    QString cert;          ///< Base64 编码的证书内容
     QByteArray rawData;    ///< 原始证书数据
-    bool isSignCert = false;  ///< 是否为签名证书
 };
 
 /**

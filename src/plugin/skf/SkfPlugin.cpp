@@ -7,6 +7,7 @@
 
 #include "SkfPlugin.h"
 
+#include <QCryptographicHash>
 #include <QMutexLocker>
 #include <cstring>
 
@@ -108,17 +109,55 @@ Result<skf::DEVHANDLE> SkfPlugin::openDevice(const QString& devName) {
 }
 
 void SkfPlugin::closeDevice(const QString& devName) {
-    QString key = makeKey(devName);
+    QString devKey = makeKey(devName);
 
-    if (!handles_.contains(key)) {
+    // 级联清理：先关闭所有依赖此设备的子级句柄
+    // 第一步：关闭所有容器句柄 (devName/app/container)
+    QStringList keysToRemove;
+    for (auto it = handles_.begin(); it != handles_.end(); ++it) {
+        const QString& key = it.key();
+        // 找到所有以 "devName/" 开头且包含2个斜杠的 key (容器层)
+        if (key.startsWith(devKey + "/") && key.count('/') == 2) {
+            keysToRemove.append(key);
+        }
+    }
+
+    for (const QString& key : keysToRemove) {
+        auto& info = handles_[key];
+        if (info.containerHandle && lib_ && lib_->CloseContainer) {
+            lib_->CloseContainer(info.containerHandle);
+        }
+        handles_.remove(key);
+    }
+
+    // 第二步：关闭所有应用句柄 (devName/app)
+    keysToRemove.clear();
+    for (auto it = handles_.begin(); it != handles_.end(); ++it) {
+        const QString& key = it.key();
+        // 找到所有以 "devName/" 开头且包含1个斜杠的 key (应用层)
+        if (key.startsWith(devKey + "/") && key.count('/') == 1) {
+            keysToRemove.append(key);
+        }
+    }
+
+    for (const QString& key : keysToRemove) {
+        auto& info = handles_[key];
+        if (info.appHandle && lib_ && lib_->CloseApplication) {
+            lib_->CloseApplication(info.appHandle);
+        }
+        handles_.remove(key);
+    }
+
+    // 第三步：关闭设备句柄
+    if (!handles_.contains(devKey)) {
         return;
     }
 
-    auto& info = handles_[key];
+    auto& info = handles_[devKey];
     if (info.devHandle && lib_ && lib_->DisConnectDev) {
         lib_->DisConnectDev(info.devHandle);
     }
-    handles_.remove(key);
+    handles_.remove(devKey);
 }
 
 Result<skf::HAPPLICATION> SkfPlugin::openAppHandle(const QString& devName, const QString& appName) {
@@ -156,17 +195,36 @@ Result<skf::HAPPLICATION> SkfPlugin::openAppHandle(const QString& devName, const
 }
 
 void SkfPlugin::closeAppHandle(const QString& devName, const QString& appName) {
-    QString key = makeKey(devName, appName);
+    QString appKey = makeKey(devName, appName);
 
-    if (!handles_.contains(key)) {
+    // 级联清理：先关闭所有依赖此应用的容器句柄
+    QStringList keysToRemove;
+    for (auto it = handles_.begin(); it != handles_.end(); ++it) {
+        const QString& key = it.key();
+        // 找到所有以 "devName/appName/" 开头的 key (容器层)
+        if (key.startsWith(appKey + "/")) {
+            keysToRemove.append(key);
+        }
+    }
+
+    for (const QString& key : keysToRemove) {
+        auto& info = handles_[key];
+        if (info.containerHandle && lib_ && lib_->CloseContainer) {
+            lib_->CloseContainer(info.containerHandle);
+        }
+        handles_.remove(key);
+    }
+
+    // 关闭应用句柄
+    if (!handles_.contains(appKey)) {
         return;
     }
 
-    auto& info = handles_[key];
+    auto& info = handles_[appKey];
     if (info.appHandle && lib_ && lib_->CloseApplication) {
         lib_->CloseApplication(info.appHandle);
     }
-    handles_.remove(key);
+    handles_.remove(appKey);
 }
 
 Result<skf::HCONTAINER> SkfPlugin::openContainerHandle(const QString& devName, const QString& appName,
@@ -856,10 +914,50 @@ Result<CertInfo> SkfPlugin::getCertInfo(const QString& devName, const QString& a
         return Result<CertInfo>::err(certResult.error());
     }
 
-    // 基本的证书信息（详细解析需要 OpenSSL/crypto 库，暂返回原始数据）
+    const QByteArray& certData = certResult.value();
     CertInfo info;
-    info.rawData = certResult.value();
-    info.isSignCert = isSignCert;
+    info.rawData = certData;
+    
+    // 转换为 PEM 格式
+    QString base64Cert = QString::fromLatin1(certData.toBase64());
+    // 每 64 字符换行
+    QString pemBody;
+    for (int i = 0; i < base64Cert.length(); i += 64) {
+        pemBody += base64Cert.mid(i, 64) + "\n";
+    }
+    info.cert = "-----BEGIN CERTIFICATE-----\n" + pemBody + "-----END CERTIFICATE-----\n";
+    
+
+    info.certType = isSignCert ? 0 : 1;
+
+    // 解析 X.509 DER 格式证书
+    if (certData.size() < 10) {
+        return Result<CertInfo>::err(
+            Error(Error::InvalidParam, "Certificate data too short", "SkfPlugin::getCertInfo"));
+    }
+
+    // 计算公钥哈希 (SHA1, 40字符 hex)
+    QByteArray hash = QCryptographicHash::hash(certData, QCryptographicHash::Sha1);
+    info.pubKeyHash = QString::fromLatin1(hash.toHex());
+
+    // 简化的 ASN.1 DER 解析
+    // 实际生产环境应使用 OpenSSL 或专业的 ASN.1 解析库
+    auto parseResult = parseDerCertificate(certData);
+    if (parseResult.isOk()) {
+        const auto& parsed = parseResult.value();
+        info.subjectDn = parsed.subjectDn;
+        info.commonName = parsed.commonName;
+        info.issuerDn = parsed.issuerDn;
+        info.serialNumber = parsed.serialNumber;
+        info.notBefore = parsed.notBefore;
+        info.notAfter = parsed.notAfter;
+    } else {
+        // 解析失败时使用默认值
+        info.subjectDn = "";
+        info.commonName = "";
+        info.issuerDn = "";
+        info.serialNumber = "";
+    }
 
     return Result<CertInfo>::ok(info);
 }
@@ -870,6 +968,12 @@ Result<QByteArray> SkfPlugin::sign(const QString& devName, const QString& appNam
                                     const QByteArray& data, const QString& /*algorithm*/) {
     QMutexLocker locker(&mutex_);
 
+    auto devResult = openDevice(devName);
+    if (devResult.isErr()) {
+        return Result<QByteArray>::err(devResult.error());
+    }
+
+    // 打开容器（内部会打开设备和应用）
     auto containerResult = openContainerHandle(devName, appName, containerName);
     if (containerResult.isErr()) {
         return Result<QByteArray>::err(containerResult.error());
@@ -881,21 +985,119 @@ Result<QByteArray> SkfPlugin::sign(const QString& devName, const QString& appNam
             Error(Error::PluginLoadFailed, "SKF_ECCSignData not available", "SkfPlugin::sign"));
     }
 
+    // 获取签名公钥用于 SM2 预处理
+    skf::ECCPUBLICKEYBLOB pubKey;
+    std::memset(&pubKey, 0, sizeof(pubKey));
+    skf::ULONG pubKeyLen = sizeof(pubKey);
+    
+    if (lib_->ExportPublicKey) {
+        skf::ULONG ret = lib_->ExportPublicKey(containerResult.value(), true,
+            reinterpret_cast<skf::BYTE*>(&pubKey), &pubKeyLen);
+        if (ret != skf::SAR_OK) {
+            // 导出公钥失败，继续尝试不带公钥的哈希
+            std::memset(&pubKey, 0, sizeof(pubKey));
+        }
+    }
+
+    // 使用 SKF 哈希函数计算 SM3 哈希（包含 SM2 预处理）
+    QByteArray digest(32, 0);  // SM3 哈希结果 32 字节
+    
+    if (lib_->DigestInit && lib_->Digest) {
+        skf::HANDLE hHash = nullptr;
+        // 默认用户 ID: "1234567812345678"
+        const char* defaultId = "1234567812345678";
+        skf::ULONG idLen = 16;
+
+        // 初始化哈希，传入公钥和用户 ID 进行 SM2 预处理
+
+        skf::ULONG ret = lib_->DigestInit(
+            devResult.value(),
+            skf::SGD_SM3,
+            pubKey.bitLen > 0 ? &pubKey : nullptr,
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(defaultId)),
+            idLen,
+            &hHash);
+        
+        if (ret == skf::SAR_OK && hHash) {
+            skf::ULONG digestLen = 32;
+            ret = lib_->Digest(
+                hHash,
+                const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(data.constData())),
+                static_cast<skf::ULONG>(data.size()),
+                reinterpret_cast<skf::BYTE*>(digest.data()),
+                &digestLen);
+            
+            if (ret != skf::SAR_OK) {
+                closeContainerHandle(devName, appName, containerName);
+                return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_Digest"));
+            }
+        } else {
+            // 哈希初始化失败，使用软件 SM3 或返回错误
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_DigestInit"));
+        }
+    } else {
+        // 没有哈希函数，返回错误
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QByteArray>::err(
+            Error(Error::PluginLoadFailed, "SKF_DigestInit not available", "SkfPlugin::sign"));
+    }
+
+    // 使用 32 字节哈希值进行签名
     skf::ECCSIGNATUREBLOB signature;
     std::memset(&signature, 0, sizeof(signature));
 
     skf::ULONG ret = lib_->ECCSignData(
         containerResult.value(),
-        const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(data.constData())),
-        static_cast<skf::ULONG>(data.size()), &signature);
+        reinterpret_cast<skf::BYTE*>(digest.data()),
+        32, &signature);
     closeContainerHandle(devName, appName, containerName);
+
 
     if (ret != skf::SAR_OK) {
         return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_ECCSignData"));
     }
 
-    QByteArray sigData(reinterpret_cast<const char*>(&signature), sizeof(signature));
-    return Result<QByteArray>::ok(sigData);
+    // 提取 r 和 s（从第 32 字节开始取 32 字节，与 Go 实现一致）
+    QByteArray rBytes(reinterpret_cast<const char*>(&signature.r[32]), 32);
+    QByteArray sBytes(reinterpret_cast<const char*>(&signature.s[32]), 32);
+    
+    // 去掉前导 0（big.Int 的 SetBytes 会自动处理，这里手动实现）
+    while (rBytes.size() > 1 && static_cast<unsigned char>(rBytes[0]) == 0) {
+        rBytes.remove(0, 1);
+    }
+    while (sBytes.size() > 1 && static_cast<unsigned char>(sBytes[0]) == 0) {
+        sBytes.remove(0, 1);
+    }
+    
+    // ASN.1 INTEGER 编码：如果最高位是 1，需要在前面补 0（避免被解释为负数）
+    if (!rBytes.isEmpty() && (static_cast<unsigned char>(rBytes[0]) & 0x80)) {
+        rBytes.prepend('\x00');
+    }
+    if (!sBytes.isEmpty() && (static_cast<unsigned char>(sBytes[0]) & 0x80)) {
+        sBytes.prepend('\x00');
+    }
+    
+    // 构建 DER 编码: SEQUENCE { r INTEGER, s INTEGER }
+    QByteArray derContent;
+    
+    // r 的 DER 编码: 02 <length> <value>
+    derContent.append('\x02');  // INTEGER tag
+    derContent.append(static_cast<char>(rBytes.size()));
+    derContent.append(rBytes);
+    
+    // s 的 DER 编码: 02 <length> <value>
+    derContent.append('\x02');  // INTEGER tag
+    derContent.append(static_cast<char>(sBytes.size()));
+    derContent.append(sBytes);
+    
+    // SEQUENCE 包装: 30 <length> <content>
+    QByteArray derSignature;
+    derSignature.append('\x30');  // SEQUENCE tag
+    derSignature.append(static_cast<char>(derContent.size()));
+    derSignature.append(derContent);
+    
+    return Result<QByteArray>::ok(derSignature);
 }
 
 Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, const QString& containerName,
@@ -1099,6 +1301,251 @@ Result<QByteArray> SkfPlugin::generateRandom(const QString& devName, int count) 
     }
 
     return Result<QByteArray>::ok(buffer);
+}
+
+//=== 证书解析辅助方法 ===
+
+Result<SkfPlugin::ParsedCertInfo> SkfPlugin::parseDerCertificate(const QByteArray& certData) const {
+    ParsedCertInfo info;
+    
+    // ASN.1 DER 解析辅助 lambda
+    // 读取 ASN.1 长度
+    auto readLength = [](const unsigned char* data, int& pos, int maxLen) -> int {
+        if (pos >= maxLen) return -1;
+        unsigned char b = data[pos++];
+        if (b < 0x80) {
+            return b;
+        }
+        int numBytes = b & 0x7F;
+        if (numBytes > 4 || pos + numBytes > maxLen) return -1;
+        int length = 0;
+        for (int i = 0; i < numBytes; ++i) {
+            length = (length << 8) | data[pos++];
+        }
+        return length;
+    };
+    
+    // 跳过 ASN.1 标签和长度
+    auto skipTagAndLength = [&readLength](const unsigned char* data, int& pos, int maxLen) -> int {
+        if (pos >= maxLen) return -1;
+        pos++;  // 跳过标签
+        return readLength(data, pos, maxLen);
+    };
+    
+    // 读取 OID
+    auto readOid = [&readLength](const unsigned char* data, int& pos, int maxLen) -> QByteArray {
+        if (pos >= maxLen || data[pos] != 0x06) return {};
+        pos++;
+        int len = readLength(data, pos, maxLen);
+        if (len <= 0 || pos + len > maxLen) return {};
+        QByteArray oid(reinterpret_cast<const char*>(data + pos), len);
+        pos += len;
+        return oid;
+    };
+    
+    // 读取字符串值
+    auto readString = [&readLength](const unsigned char* data, int& pos, int maxLen) -> QString {
+        if (pos >= maxLen) return {};
+        unsigned char tag = data[pos++];
+        // 支持多种字符串类型: UTF8String(0x0C), PrintableString(0x13), IA5String(0x16), BMPString(0x1E)
+        if (tag != 0x0C && tag != 0x13 && tag != 0x16 && tag != 0x1E) {
+            pos--;
+            return {};
+        }
+        int len = readLength(data, pos, maxLen);
+        if (len <= 0 || pos + len > maxLen) return {};
+        QString result;
+        if (tag == 0x1E) {  // BMPString (UTF-16BE)
+            result = QString::fromUtf16(reinterpret_cast<const char16_t*>(data + pos), len / 2);
+        } else {
+            result = QString::fromUtf8(reinterpret_cast<const char*>(data + pos), len);
+        }
+        pos += len;
+        return result;
+    };
+    
+    const unsigned char* data = reinterpret_cast<const unsigned char*>(certData.constData());
+    int maxLen = certData.size();
+    int pos = 0;
+    
+    // Certificate ::= SEQUENCE
+    if (pos >= maxLen || data[pos] != 0x30) {
+        return Result<ParsedCertInfo>::err(
+            Error(Error::InvalidParam, "Invalid certificate: not a SEQUENCE", "parseDerCertificate"));
+    }
+    pos++;
+    int certLen = readLength(data, pos, maxLen);
+    if (certLen <= 0) {
+        return Result<ParsedCertInfo>::err(
+            Error(Error::InvalidParam, "Invalid certificate length", "parseDerCertificate"));
+    }
+    
+    // TBSCertificate ::= SEQUENCE
+    if (pos >= maxLen || data[pos] != 0x30) {
+        return Result<ParsedCertInfo>::err(
+            Error(Error::InvalidParam, "Invalid TBSCertificate", "parseDerCertificate"));
+    }
+    pos++;
+    int tbsLen = readLength(data, pos, maxLen);
+    if (tbsLen <= 0) {
+        return Result<ParsedCertInfo>::err(
+            Error(Error::InvalidParam, "Invalid TBSCertificate length", "parseDerCertificate"));
+    }
+    int tbsEnd = pos + tbsLen;
+    
+    // version [0] EXPLICIT (可选)
+    if (pos < tbsEnd && data[pos] == 0xA0) {
+        pos++;
+        int vLen = readLength(data, pos, maxLen);
+        pos += vLen;  // 跳过版本
+    }
+    
+    // serialNumber INTEGER
+    if (pos < tbsEnd && data[pos] == 0x02) {
+        pos++;
+        int snLen = readLength(data, pos, maxLen);
+        if (snLen > 0 && pos + snLen <= maxLen) {
+            QByteArray snBytes(reinterpret_cast<const char*>(data + pos), snLen);
+            info.serialNumber = QString::fromLatin1(snBytes.toHex());
+            pos += snLen;
+        }
+    }
+    
+    // signature AlgorithmIdentifier - 跳过
+    if (pos < tbsEnd && data[pos] == 0x30) {
+        int algLen = skipTagAndLength(data, pos, maxLen);
+        if (algLen > 0) pos += algLen;
+    }
+    
+    // issuer Name
+    if (pos < tbsEnd && data[pos] == 0x30) {
+        pos++;
+        int issuerLen = readLength(data, pos, maxLen);
+        if (issuerLen > 0) {
+            int issuerEnd = pos + issuerLen;
+            QStringList issuerParts;
+            while (pos < issuerEnd) {
+                if (data[pos] == 0x31) {  // SET
+                    pos++;
+                    int setLen = readLength(data, pos, maxLen);
+                    int setEnd = pos + setLen;
+                    while (pos < setEnd && data[pos] == 0x30) {  // SEQUENCE
+                        pos++;
+                        int seqLen = readLength(data, pos, maxLen);
+                        int seqEnd = pos + seqLen;
+                        QByteArray oid = readOid(data, pos, seqEnd);
+                        QString value = readString(data, pos, seqEnd);
+                        if (!value.isEmpty()) {
+                            // 常见 OID 映射
+                            QString key;
+                            if (oid == QByteArray::fromHex("550403")) key = "CN";
+                            else if (oid == QByteArray::fromHex("55040a")) key = "O";
+                            else if (oid == QByteArray::fromHex("55040b")) key = "OU";
+                            else if (oid == QByteArray::fromHex("550406")) key = "C";
+                            else if (oid == QByteArray::fromHex("550408")) key = "ST";
+                            else if (oid == QByteArray::fromHex("550407")) key = "L";
+                            else key = QString::fromLatin1(oid.toHex());
+                            issuerParts.append(key + "=" + value);
+                        }
+                        pos = seqEnd;
+                    }
+                    pos = setEnd;
+                } else {
+                    break;
+                }
+            }
+            info.issuerDn = issuerParts.join(", ");
+            pos = issuerEnd;
+        }
+    }
+    
+    // validity Validity
+    if (pos < tbsEnd && data[pos] == 0x30) {
+        pos++;
+        int valLen = readLength(data, pos, maxLen);
+        if (valLen > 0) {
+            int valEnd = pos + valLen;
+            // notBefore
+            if (pos < valEnd && (data[pos] == 0x17 || data[pos] == 0x18)) {  // UTCTime or GeneralizedTime
+                bool isGeneralized = (data[pos] == 0x18);
+                pos++;
+                int timeLen = readLength(data, pos, maxLen);
+                if (timeLen > 0 && pos + timeLen <= maxLen) {
+                    QString timeStr = QString::fromLatin1(reinterpret_cast<const char*>(data + pos), timeLen);
+                    if (isGeneralized) {
+                        info.notBefore = QDateTime::fromString(timeStr.left(14), "yyyyMMddHHmmss");
+                    } else {
+                        int year = timeStr.left(2).toInt();
+                        year += (year >= 50) ? 1900 : 2000;
+                        info.notBefore = QDateTime::fromString(QString::number(year) + timeStr.mid(2, 10), "yyyyMMddHHmmss");
+                    }
+                    pos += timeLen;
+                }
+            }
+            // notAfter
+            if (pos < valEnd && (data[pos] == 0x17 || data[pos] == 0x18)) {
+                bool isGeneralized = (data[pos] == 0x18);
+                pos++;
+                int timeLen = readLength(data, pos, maxLen);
+                if (timeLen > 0 && pos + timeLen <= maxLen) {
+                    QString timeStr = QString::fromLatin1(reinterpret_cast<const char*>(data + pos), timeLen);
+                    if (isGeneralized) {
+                        info.notAfter = QDateTime::fromString(timeStr.left(14), "yyyyMMddHHmmss");
+                    } else {
+                        int year = timeStr.left(2).toInt();
+                        year += (year >= 50) ? 1900 : 2000;
+                        info.notAfter = QDateTime::fromString(QString::number(year) + timeStr.mid(2, 10), "yyyyMMddHHmmss");
+                    }
+                    pos += timeLen;
+                }
+            }
+            pos = valEnd;
+        }
+    }
+    
+    // subject Name
+    if (pos < tbsEnd && data[pos] == 0x30) {
+        pos++;
+        int subjectLen = readLength(data, pos, maxLen);
+        if (subjectLen > 0) {
+            int subjectEnd = pos + subjectLen;
+            QStringList subjectParts;
+            while (pos < subjectEnd) {
+                if (data[pos] == 0x31) {  // SET
+                    pos++;
+                    int setLen = readLength(data, pos, maxLen);
+                    int setEnd = pos + setLen;
+                    while (pos < setEnd && data[pos] == 0x30) {  // SEQUENCE
+                        pos++;
+                        int seqLen = readLength(data, pos, maxLen);
+                        int seqEnd = pos + seqLen;
+                        QByteArray oid = readOid(data, pos, seqEnd);
+                        QString value = readString(data, pos, seqEnd);
+                        if (!value.isEmpty()) {
+                            QString key;
+                            if (oid == QByteArray::fromHex("550403")) {
+                                key = "CN";
+                                info.commonName = value;  // 提取 CN
+                            } else if (oid == QByteArray::fromHex("55040a")) key = "O";
+                            else if (oid == QByteArray::fromHex("55040b")) key = "OU";
+                            else if (oid == QByteArray::fromHex("550406")) key = "C";
+                            else if (oid == QByteArray::fromHex("550408")) key = "ST";
+                            else if (oid == QByteArray::fromHex("550407")) key = "L";
+                            else key = QString::fromLatin1(oid.toHex());
+                            subjectParts.append(key + "=" + value);
+                        }
+                        pos = seqEnd;
+                    }
+                    pos = setEnd;
+                } else {
+                    break;
+                }
+            }
+            info.subjectDn = subjectParts.join(", ");
+        }
+    }
+    
+    return Result<ParsedCertInfo>::ok(info);
 }
 
 }  // namespace wekey

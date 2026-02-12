@@ -35,7 +35,6 @@ add_library(wekey_api_server STATIC
     ApiRouter.cpp
     handlers/PublicHandlers.cpp
     handlers/BusinessHandlers.cpp
-    handlers/AdminHandlers.cpp
 )
 
 target_include_directories(wekey_api_server PUBLIC

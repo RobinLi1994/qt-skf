@@ -362,33 +362,33 @@ void TestRequest::testVerifyRequestValidate() {
 void TestRequest::testRandomRequestFromJson() {
     QJsonObject json;
     json["serialNumber"] = "SN12345";
-    json["length"] = 32;
+    json["count"] = 32;
 
     auto result = RandomRequest::fromJson(json);
     QVERIFY(result.isOk());
 
     RandomRequest req = result.value();
     QCOMPARE(req.serialNumber, QString("SN12345"));
-    QCOMPARE(req.length, 32);
+    QCOMPARE(req.count, 32);
 }
 
 void TestRequest::testRandomRequestValidateLength() {
     // 测试有效长度
     RandomRequest req1;
     req1.serialNumber = "SN12345";
-    req1.length = 32;
+    req1.count = 32;
     QVERIFY(req1.validate().isOk());
 
-    // 测试无效长度（太小）
+    // 测试 count <= 0 使用默认值，不报错
     RandomRequest req2;
     req2.serialNumber = "SN12345";
-    req2.length = 0;
-    QVERIFY(req2.validate().isErr());
+    req2.count = 0;
+    QVERIFY(req2.validate().isOk());
 
     // 测试无效长度（太大）
     RandomRequest req3;
     req3.serialNumber = "SN12345";
-    req3.length = 10000;
+    req3.count = 10000;
     QVERIFY(req3.validate().isErr());
 }
 

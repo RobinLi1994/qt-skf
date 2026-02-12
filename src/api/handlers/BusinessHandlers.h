@@ -23,7 +23,6 @@ public:
     static HttpResponse handleImportCert(const HttpRequest& request);
     static HttpResponse handleExportCert(const HttpRequest& request);
     static HttpResponse handleSign(const HttpRequest& request);
-    static HttpResponse handleVerify(const HttpRequest& request);
     static HttpResponse handleRandom(const HttpRequest& request);
 };
 

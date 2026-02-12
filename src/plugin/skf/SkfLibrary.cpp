@@ -58,7 +58,8 @@ void SkfLibrary::loadSymbols() {
     CloseContainer = loadSymbol<skf::PFN_SKF_CloseContainer>("SKF_CloseContainer");
     GetContainerType = loadSymbol<skf::PFN_SKF_GetContainerType>("SKF_GetContainerType");
 
-    // 密钥操作函数 (4 个)
+    // 密钥操作函数 (5 个)
+    ExportPublicKey = loadSymbol<skf::PFN_SKF_ExportPublicKey>("SKF_ExportPublicKey");
     GenECCKeyPair = loadSymbol<skf::PFN_SKF_GenECCKeyPair>("SKF_GenECCKeyPair");
     ImportECCKeyPair = loadSymbol<skf::PFN_SKF_ImportECCKeyPair>("SKF_ImportECCKeyPair");
     GenRSAKeyPair = loadSymbol<skf::PFN_SKF_GenRSAKeyPair>("SKF_GenRSAKeyPair");
@@ -67,6 +68,12 @@ void SkfLibrary::loadSymbols() {
     // 证书操作函数 (2 个)
     ImportCertificate = loadSymbol<skf::PFN_SKF_ImportCertificate>("SKF_ImportCertificate");
     ExportCertificate = loadSymbol<skf::PFN_SKF_ExportCertificate>("SKF_ExportCertificate");
+
+    // 哈希函数 (4 个)
+    DigestInit = loadSymbol<skf::PFN_SKF_DigestInit>("SKF_DigestInit");
+    Digest = loadSymbol<skf::PFN_SKF_Digest>("SKF_Digest");
+    DigestUpdate = loadSymbol<skf::PFN_SKF_DigestUpdate>("SKF_DigestUpdate");
+    DigestFinal = loadSymbol<skf::PFN_SKF_DigestFinal>("SKF_DigestFinal");
 
     // 签名验签函数 (2 个)
     ECCSignData = loadSymbol<skf::PFN_SKF_ECCSignData>("SKF_ECCSignData");

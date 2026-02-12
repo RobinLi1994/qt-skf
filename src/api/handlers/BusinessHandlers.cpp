@@ -11,6 +11,7 @@
 
 #include "api/dto/Request.h"
 #include "api/dto/Response.h"
+#include "config/Config.h"
 #include "core/application/AppService.h"
 #include "core/crypto/CertService.h"
 #include "core/device/DeviceService.h"
@@ -56,6 +57,15 @@ HttpResponse BusinessHandlers::handleLogin(const HttpRequest& request) {
     }
 
     auto& req = reqResult.value();
+
+    // 填充默认值
+    if (req.appName.isEmpty()) {
+        req.appName = Config::instance().defaultAppName();
+    }
+    if (req.role.isEmpty()) {
+        req.role = Config::instance().defaultRole();
+    }
+
     auto valResult = req.validate();
     if (valResult.isErr()) {
         HttpResponse resp;
@@ -97,6 +107,15 @@ HttpResponse BusinessHandlers::handleGenCsr(const HttpRequest& request) {
     }
 
     auto& req = reqResult.value();
+
+    // 填充默认值
+    if (req.appName.isEmpty()) {
+        req.appName = Config::instance().defaultAppName();
+    }
+    if (req.containerName.isEmpty()) {
+        req.containerName = Config::instance().defaultContainerName();
+    }
+
     auto valResult = req.validate();
     if (valResult.isErr()) {
         HttpResponse resp;
@@ -141,6 +160,15 @@ HttpResponse BusinessHandlers::handleImportCert(const HttpRequest& request) {
     }
 
     auto& req = reqResult.value();
+
+    // 填充默认值
+    if (req.appName.isEmpty()) {
+        req.appName = Config::instance().defaultAppName();
+    }
+    if (req.containerName.isEmpty()) {
+        req.containerName = Config::instance().defaultContainerName();
+    }
+
     auto valResult = req.validate();
     if (valResult.isErr()) {
         HttpResponse resp;
@@ -177,6 +205,15 @@ HttpResponse BusinessHandlers::handleExportCert(const HttpRequest& request) {
     }
 
     auto& req = reqResult.value();
+
+    // 填充默认值
+    if (req.appName.isEmpty()) {
+        req.appName = Config::instance().defaultAppName();
+    }
+    if (req.containerName.isEmpty()) {
+        req.containerName = Config::instance().defaultContainerName();
+    }
+
     auto valResult = req.validate();
     if (valResult.isErr()) {
         HttpResponse resp;
@@ -184,21 +221,57 @@ HttpResponse BusinessHandlers::handleExportCert(const HttpRequest& request) {
         return resp;
     }
 
-    auto result = CertService::instance().exportCert(
-        req.serialNumber, req.appName, req.containerName, true);
+    // 获取签名证书 (certType=0) 和加密证书 (certType=1)
+    auto signCertResult = CertService::instance().getCertInfo(
+        req.serialNumber, req.appName, req.containerName, true);  // 签名证书
+    auto encCertResult = CertService::instance().getCertInfo(
+        req.serialNumber, req.appName, req.containerName, false); // 加密证书
 
     HttpResponse resp;
     QJsonObject body;
-    if (result.isErr()) {
-        body["code"] = static_cast<int>(result.error().code());
-        body["message"] = result.error().friendlyMessage();
+    
+    // 转换证书信息为 JSON 对象的 lambda
+    auto certToJson = [](const CertInfo& certInfo) -> QJsonObject {
+        QJsonObject certObj;
+        certObj["subjectDn"] = certInfo.subjectDn;
+        certObj["commonName"] = certInfo.commonName;
+        certObj["issuerDn"] = certInfo.issuerDn;
+        certObj["certType"] = certInfo.certType;
+        certObj["pubKeyHash"] = certInfo.pubKeyHash;
+        certObj["cert"] = certInfo.cert;
+        certObj["serialNumber"] = certInfo.serialNumber;
+        
+        QJsonArray validity;
+        validity.append(certInfo.notBefore.toString("yyyy-MM-dd HH:mm:ss"));
+        validity.append(certInfo.notAfter.toString("yyyy-MM-dd HH:mm:ss"));
+        certObj["validity"] = validity;
+        
+        return certObj;
+    };
+    
+    // 构建证书数组
+    QJsonArray dataArray;
+    
+    // 添加加密证书 (certType=0 在前)
+    if (encCertResult.isOk()) {
+        dataArray.append(certToJson(encCertResult.value()));
+    }
+    
+    // 添加签名证书 (certType=1 在后)
+    if (signCertResult.isOk()) {
+        dataArray.append(certToJson(signCertResult.value()));
+    }
+    
+    if (dataArray.isEmpty()) {
+        // 两个证书都获取失败，返回签名证书的错误
+        auto& err = signCertResult.isErr() ? signCertResult.error() : encCertResult.error();
+        body["code"] = static_cast<int>(err.code());
+        body["message"] = err.friendlyMessage();
         body["data"] = QJsonValue::Null;
     } else {
         body["code"] = 0;
         body["message"] = "success";
-        QJsonObject data;
-        data["cert"] = QString::fromUtf8(result.value());
-        body["data"] = data;
+        body["data"] = dataArray;
     }
     resp.setSuccess();
     resp.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
@@ -221,6 +294,15 @@ HttpResponse BusinessHandlers::handleSign(const HttpRequest& request) {
     }
 
     auto& req = reqResult.value();
+
+    // 填充默认值
+    if (req.appName.isEmpty()) {
+        req.appName = Config::instance().defaultAppName();
+    }
+    if (req.containerName.isEmpty()) {
+        req.containerName = Config::instance().defaultContainerName();
+    }
+
     auto valResult = req.validate();
     if (valResult.isErr()) {
         HttpResponse resp;
@@ -228,7 +310,7 @@ HttpResponse BusinessHandlers::handleSign(const HttpRequest& request) {
         return resp;
     }
 
-    auto data = QByteArray::fromBase64(req.data.toLatin1());
+    auto data = req.data.toUtf8();
     auto result = CertService::instance().sign(
         req.serialNumber, req.appName, req.containerName, data, "SM3");
 
@@ -241,60 +323,13 @@ HttpResponse BusinessHandlers::handleSign(const HttpRequest& request) {
     } else {
         body["code"] = 0;
         body["message"] = "success";
-        QJsonObject respData;
-        respData["signature"] = QString::fromLatin1(result.value().toHex());
-        body["data"] = respData;
+        body["data"] = QString::fromLatin1(result.value().toBase64());
     }
     resp.setSuccess();
     resp.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
     return resp;
 }
 
-HttpResponse BusinessHandlers::handleVerify(const HttpRequest& request) {
-    auto jsonResult = request.jsonBody();
-    if (jsonResult.isErr()) {
-        HttpResponse resp;
-        resp.setError(jsonResult.error());
-        return resp;
-    }
-
-    auto reqResult = VerifyRequest::fromJson(jsonResult.value());
-    if (reqResult.isErr()) {
-        HttpResponse resp;
-        resp.setError(reqResult.error());
-        return resp;
-    }
-
-    auto& req = reqResult.value();
-    auto valResult = req.validate();
-    if (valResult.isErr()) {
-        HttpResponse resp;
-        resp.setError(valResult.error());
-        return resp;
-    }
-
-    auto data = QByteArray::fromBase64(req.data.toLatin1());
-    auto sig = QByteArray::fromHex(req.signature.toLatin1());
-    auto result = CertService::instance().verify(
-        req.serialNumber, req.appName, req.containerName, data, sig, "SM3");
-
-    HttpResponse resp;
-    QJsonObject body;
-    if (result.isErr()) {
-        body["code"] = static_cast<int>(result.error().code());
-        body["message"] = result.error().friendlyMessage();
-        body["data"] = QJsonValue::Null;
-    } else {
-        body["code"] = 0;
-        body["message"] = "success";
-        QJsonObject respData;
-        respData["valid"] = result.value();
-        body["data"] = respData;
-    }
-    resp.setSuccess();
-    resp.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
-    return resp;
-}
 
 HttpResponse BusinessHandlers::handleRandom(const HttpRequest& request) {
     auto jsonResult = request.jsonBody();
@@ -319,7 +354,13 @@ HttpResponse BusinessHandlers::handleRandom(const HttpRequest& request) {
         return resp;
     }
 
-    auto result = FileService::instance().generateRandom(req.serialNumber, req.length);
+    // count <= 0 时使用默认值
+    int count = req.count;
+    if (count <= 0) {
+        count = Config::instance().defaultRandomLength();
+    }
+
+    auto result = FileService::instance().generateRandom(req.serialNumber, count);
 
     HttpResponse resp;
     QJsonObject body;
@@ -331,7 +372,7 @@ HttpResponse BusinessHandlers::handleRandom(const HttpRequest& request) {
         body["code"] = 0;
         body["message"] = "success";
         QJsonObject data;
-        data["random"] = QString::fromLatin1(result.value().toHex());
+        data["randomNum"] = QString::fromLatin1(result.value().toHex());
         body["data"] = data;
     }
     resp.setSuccess();

@@ -258,6 +258,15 @@ using PFN_SKF_GetContainerType = ULONG(SKF_API*)(HCONTAINER hContainer, PULONG p
 //=== 密钥操作函数指针类型 ===
 
 /**
+ * @brief 导出公钥
+ * @param hContainer 容器句柄
+ * @param bSignFlag TRUE=签名公钥，FALSE=加密公钥
+ * @param pbBlob 公钥数据
+ * @param pulBlobLen 公钥长度
+ */
+using PFN_SKF_ExportPublicKey = ULONG(SKF_API*)(HCONTAINER hContainer, BOOL bSignFlag, BYTE* pbBlob, PULONG pulBlobLen);
+
+/**
  * @brief 生成 ECC 密钥对
  * @param hContainer 容器句柄
  * @param ulAlgId 算法标识
@@ -311,13 +320,56 @@ using PFN_SKF_ImportCertificate = ULONG(SKF_API*)(HCONTAINER hContainer, BOOL bS
 using PFN_SKF_ExportCertificate = ULONG(SKF_API*)(HCONTAINER hContainer, BOOL bSignFlag, BYTE* pbCert,
                                                   PULONG pulCertLen);
 
+//=== 哈希函数指针类型 ===
+
+using HANDLE = void*;  ///< 通用句柄
+
+/**
+ * @brief 初始化哈希计算
+ * @param hDev 设备句柄
+ * @param ulAlgID 算法标识 (SGD_SM3)
+ * @param pPubKey 公钥 (用于 SM2 预处理，可为 NULL)
+ * @param pucID 用户 ID (用于 SM2 预处理，可为 NULL)
+ * @param ulIDLen 用户 ID 长度
+ * @param phHash 返回哈希句柄
+ */
+using PFN_SKF_DigestInit = ULONG(SKF_API*)(DEVHANDLE hDev, ULONG ulAlgID, ECCPUBLICKEYBLOB* pPubKey,
+                                           BYTE* pucID, ULONG ulIDLen, HANDLE* phHash);
+
+/**
+ * @brief 哈希计算
+ * @param hHash 哈希句柄
+ * @param pbData 数据
+ * @param ulDataLen 数据长度
+ * @param pbHashData 哈希结果
+ * @param pulHashLen 哈希长度
+ */
+using PFN_SKF_Digest = ULONG(SKF_API*)(HANDLE hHash, BYTE* pbData, ULONG ulDataLen,
+                                        BYTE* pbHashData, PULONG pulHashLen);
+
+/**
+ * @brief 更新哈希数据
+ * @param hHash 哈希句柄
+ * @param pbData 数据
+ * @param ulDataLen 数据长度
+ */
+using PFN_SKF_DigestUpdate = ULONG(SKF_API*)(HANDLE hHash, BYTE* pbData, ULONG ulDataLen);
+
+/**
+ * @brief 完成哈希计算
+ * @param hHash 哈希句柄
+ * @param pbHashData 哈希结果
+ * @param pulHashLen 哈希长度
+ */
+using PFN_SKF_DigestFinal = ULONG(SKF_API*)(HANDLE hHash, BYTE* pbHashData, PULONG pulHashLen);
+
 //=== 签名验签函数指针类型 ===
 
 /**
  * @brief ECC 签名
  * @param hContainer 容器句柄
- * @param pbData 待签名数据
- * @param ulDataLen 数据长度
+ * @param pbData 待签名数据 (SM3 哈希值，32 字节)
+ * @param ulDataLen 数据长度 (应为 32)
  * @param pSignature 返回签名值
  */
 using PFN_SKF_ECCSignData = ULONG(SKF_API*)(HCONTAINER hContainer, BYTE* pbData, ULONG ulDataLen,
