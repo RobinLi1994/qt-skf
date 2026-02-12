@@ -75,9 +75,11 @@ void SkfLibrary::loadSymbols() {
     DigestUpdate = loadSymbol<skf::PFN_SKF_DigestUpdate>("SKF_DigestUpdate");
     DigestFinal = loadSymbol<skf::PFN_SKF_DigestFinal>("SKF_DigestFinal");
 
-    // 签名验签函数 (2 个)
+    // 签名验签函数 (4 个)
     ECCSignData = loadSymbol<skf::PFN_SKF_ECCSignData>("SKF_ECCSignData");
     ECCVerify = loadSymbol<skf::PFN_SKF_ECCVerify>("SKF_ECCVerify");
+    RSASignData = loadSymbol<skf::PFN_SKF_RSASignData>("SKF_RSASignData");
+    RSAVerify = loadSymbol<skf::PFN_SKF_RSAVerify>("SKF_RSAVerify");
 
     // 文件操作函数 (5 个)
     CreateFile = loadSymbol<skf::PFN_SKF_CreateFile>("SKF_CreateFile");

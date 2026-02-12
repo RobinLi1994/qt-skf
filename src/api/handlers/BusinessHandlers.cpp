@@ -13,6 +13,7 @@
 #include "api/dto/Response.h"
 #include "config/Config.h"
 #include "core/application/AppService.h"
+#include "core/container/ContainerService.h"
 #include "core/crypto/CertService.h"
 #include "core/device/DeviceService.h"
 #include "core/file/FileService.h"
@@ -155,12 +156,21 @@ HttpResponse BusinessHandlers::handleGenCsr(const HttpRequest& request) {
 
     auto& req = reqResult.value();
 
-    // 填充默认值
+    // 填充默认值（与 Go 逻辑一致）
     if (req.appName.isEmpty()) {
         req.appName = Config::instance().defaultAppName();
     }
     if (req.containerName.isEmpty()) {
         req.containerName = Config::instance().defaultContainerName();
+    }
+    if (req.cname.isEmpty()) {
+        req.cname = Config::instance().defaultCommonName();
+    }
+    if (req.org.isEmpty()) {
+        req.org = Config::instance().defaultOrganization();
+    }
+    if (req.unit.isEmpty()) {
+        req.unit = Config::instance().defaultUnit();
     }
 
     auto valResult = req.validate();
@@ -170,8 +180,57 @@ HttpResponse BusinessHandlers::handleGenCsr(const HttpRequest& request) {
         return resp;
     }
 
-    auto result = CertService::instance().generateKeyPair(
-        req.serialNumber, req.appName, req.containerName, req.keyPairType);
+    // 检查容器是否存在，不存在则自动创建（与 Go 逻辑一致）
+    auto containers = ContainerService::instance().enumContainers(req.serialNumber, req.appName);
+    if (containers.isOk()) {
+        bool found = false;
+        for (const auto& c : containers.value()) {
+            if (c.containerName == req.containerName) {
+                found = true;
+                break;
+            }
+        }
+        if (!found) {
+            auto createResult = ContainerService::instance().createContainer(
+                req.serialNumber, req.appName, req.containerName);
+            if (createResult.isErr()) {
+                HttpResponse resp;
+                QJsonObject body;
+                body["code"] = static_cast<int>(createResult.error().code());
+                body["message"] = createResult.error().friendlyMessage();
+                body["data"] = QJsonValue::Null;
+                resp.setSuccess();
+                resp.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
+                return resp;
+            }
+        }
+    }
+
+    // 构建 generateCsr 参数
+    QVariantMap args;
+    args["renewKey"] = req.renew;
+    args["cname"] = req.cname;
+    args["org"] = req.org;
+    args["unit"] = req.unit;
+
+    // 解析 keyPairType -> keyType + keySize
+    if (req.keyPairType.startsWith("RSA")) {
+        args["keyType"] = "RSA";
+        if (req.keyPairType.contains("4096")) {
+            args["keySize"] = 4096;
+        } else if (req.keyPairType.contains("3072")) {
+            args["keySize"] = 3072;
+        } else {
+            args["keySize"] = 2048;
+        }
+    } else {
+        // SM2_sm2p256v1 等
+        args["keyType"] = "SM2";
+    }
+
+    // 生成 CSR
+    auto result = CertService::instance().generateCsr(
+        req.serialNumber, req.appName, req.containerName, args);
 
     HttpResponse resp;
     QJsonObject body;
@@ -180,10 +239,19 @@ HttpResponse BusinessHandlers::handleGenCsr(const HttpRequest& request) {
         body["message"] = result.error().friendlyMessage();
         body["data"] = QJsonValue::Null;
     } else {
+        // 将 DER 编码的 CSR 转换为 PEM 格式（与 Go 逻辑一致）
+        QString pemBody = QString::fromLatin1(result.value().toBase64());
+        // 每 64 字符换行
+        QString formattedPem;
+        for (int i = 0; i < pemBody.size(); i += 64) {
+            formattedPem += pemBody.mid(i, 64) + "\n";
+        }
+        QString csrPem = "-----BEGIN CERTIFICATE REQUEST-----\n" + formattedPem + "-----END CERTIFICATE REQUEST-----\n";
+
         body["code"] = 0;
         body["message"] = "success";
         QJsonObject data;
-        data["csr"] = QString::fromLatin1(result.value().toBase64());
+        data["csr"] = csrPem;
         body["data"] = data;
     }
     resp.setSuccess();

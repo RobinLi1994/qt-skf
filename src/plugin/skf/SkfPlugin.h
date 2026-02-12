@@ -93,10 +93,12 @@ public:
     Result<void> deleteContainer(const QString& devName, const QString& appName,
                                  const QString& containerName) override;
 
-    //--- 密钥操作 (1 个方法) ---
+    //--- 密钥操作 (2 个方法) ---
 
     Result<QByteArray> generateKeyPair(const QString& devName, const QString& appName, const QString& containerName,
                                        const QString& keyType) override;
+    Result<QByteArray> generateCsr(const QString& devName, const QString& appName, const QString& containerName,
+                                    const QVariantMap& args) override;
 
     //--- 证书管理 (3 个方法) ---
 

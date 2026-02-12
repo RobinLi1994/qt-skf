@@ -177,6 +177,23 @@ public:
     virtual Result<QByteArray> generateKeyPair(const QString& devName, const QString& appName,
                                                const QString& containerName, const QString& keyType) = 0;
 
+    /**
+     * @brief 生成证书签名请求 (CSR)
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param args 扩展参数：
+     *   - renewKey (bool): 是否重新生成密钥对，默认 false
+     *   - keyType (QString): 密钥类型（RSA/SM2），默认 SM2
+     *   - keySize (int): RSA 密钥长度（2048/3072/4096），默认 2048
+     *   - cname (QString): 通用名称 (Common Name)
+     *   - org (QString): 组织名称 (Organization)
+     *   - unit (QString): 组织单位 (Organizational Unit)
+     * @return DER 编码的 CSR 数据
+     */
+    virtual Result<QByteArray> generateCsr(const QString& devName, const QString& appName,
+                                            const QString& containerName, const QVariantMap& args) = 0;
+
     //=== 证书管理 ===
 
     /**

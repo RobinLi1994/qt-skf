@@ -11,6 +11,17 @@
 #include <QMutexLocker>
 #include <cstring>
 
+#include <vector>
+
+#include <openssl/x509.h>
+#include <openssl/evp.h>
+#include <openssl/ec.h>
+#include <openssl/bn.h>
+#include <openssl/err.h>
+#include <openssl/objects.h>
+#include <openssl/core_names.h>
+#include <openssl/param_build.h>
+
 namespace wekey {
 
 SkfPlugin::SkfPlugin(QObject* parent) : QObject(parent) {}
@@ -197,6 +208,11 @@ Result<skf::HAPPLICATION> SkfPlugin::openAppHandle(const QString& devName, const
 void SkfPlugin::closeAppHandle(const QString& devName, const QString& appName) {
     QString appKey = makeKey(devName, appName);
 
+    // 如果应用已登录，保留应用句柄以维持认证会话
+    // 只关闭容器句柄，不关闭应用句柄
+    QString loginKey = devName + "/" + appName;
+    bool isLoggedIn = loginCache_.contains(loginKey);
+
     // 级联清理：先关闭所有依赖此应用的容器句柄
     QStringList keysToRemove;
     for (auto it = handles_.begin(); it != handles_.end(); ++it) {
@@ -213,6 +229,12 @@ void SkfPlugin::closeAppHandle(const QString& devName, const QString& appName) {
             lib_->CloseContainer(info.containerHandle);
         }
         handles_.remove(key);
+    }
+
+    // 已登录时保留应用句柄，避免丢失 PIN 认证状态
+    if (isLoggedIn) {
+        qDebug() << "[closeAppHandle] 应用已登录，保留句柄:" << appKey;
+        return;
     }
 
     // 关闭应用句柄
@@ -848,6 +870,470 @@ Result<QByteArray> SkfPlugin::generateKeyPair(const QString& devName, const QStr
         QByteArray pubKeyData(reinterpret_cast<const char*>(&pubKey), sizeof(pubKey));
         return Result<QByteArray>::ok(pubKeyData);
     }
+}
+
+//=== CSR 生成辅助函数（基于 OpenSSL）===
+
+namespace {
+
+/**
+ * @brief RAII 封装 OpenSSL EVP_PKEY，自动释放
+ */
+struct EvpPKeyGuard {
+    EVP_PKEY* pkey = nullptr;
+    ~EvpPKeyGuard() {
+        if (pkey) EVP_PKEY_free(pkey);
+    }
+};
+
+/**
+ * @brief 从 SKF ECCPUBLICKEYBLOB 创建 OpenSSL EVP_PKEY（SM2）
+ * 使用 EVP_PKEY_fromdata (OpenSSL 3.0+) 避免弃用警告
+ */
+EVP_PKEY* createSm2EvpPKey(const skf::ECCPUBLICKEYBLOB& blob) {
+    qDebug() << "[createSm2EvpPKey] bitLen:" << blob.bitLen;
+
+    // 构建 SM2 SubjectPublicKeyInfo DER 编码，使用 d2i_PUBKEY 解析
+    // 格式: SEQUENCE { SEQUENCE { OID ecPublicKey, OID SM2 }, BIT STRING { 04 || x || y } }
+    // 固定头部 27 字节 + x(32) + y(32) = 91 字节
+    static const unsigned char spkiHeader[27] = {
+        0x30, 0x59,                                                 // SEQUENCE (89 bytes)
+        0x30, 0x13,                                                 // SEQUENCE (19 bytes) - AlgorithmIdentifier
+        0x06, 0x07, 0x2A, 0x86, 0x48, 0xCE, 0x3D, 0x02, 0x01,     // OID 1.2.840.10045.2.1 (ecPublicKey)
+        0x06, 0x08, 0x2A, 0x81, 0x1C, 0xCF, 0x55, 0x01, 0x82, 0x2D, // OID 1.2.156.10197.1.301 (SM2)
+        0x03, 0x42,                                                 // BIT STRING (66 bytes)
+        0x00,                                                       // unused bits = 0
+        0x04                                                        // 未压缩点标记
+    };
+
+    unsigned char spki[91];
+    std::memcpy(spki, spkiHeader, sizeof(spkiHeader));
+    std::memcpy(spki + 27, blob.xCoordinate + 32, 32);  // x 坐标
+    std::memcpy(spki + 59, blob.yCoordinate + 32, 32);  // y 坐标
+
+    qDebug() << "[createSm2EvpPKey] SPKI(hex):"
+             << QByteArray(reinterpret_cast<const char*>(spki), 91).toHex();
+
+    const unsigned char* p = spki;
+    EVP_PKEY* pkey = d2i_PUBKEY(nullptr, &p, sizeof(spki));
+    if (!pkey) {
+        qWarning() << "[createSm2EvpPKey] d2i_PUBKEY failed:";
+        unsigned long err;
+        while ((err = ERR_get_error()) != 0) {
+            qWarning() << "  OpenSSL error:" << ERR_error_string(err, nullptr);
+        }
+        return nullptr;
+    }
+
+    qDebug() << "[createSm2EvpPKey] EVP_PKEY created successfully, type:" << EVP_PKEY_id(pkey);
+    return pkey;
+}
+
+/**
+ * @brief 从 SKF RSAPUBLICKEYBLOB 创建 OpenSSL EVP_PKEY（RSA）
+ * 使用 EVP_PKEY_fromdata (OpenSSL 3.0+) 避免弃用警告
+ */
+EVP_PKEY* createRsaEvpPKey(const skf::RSAPUBLICKEYBLOB& blob) {
+    int modulusLen = static_cast<int>(blob.bitLen / 8);
+    BIGNUM* bn_n = BN_bin2bn(blob.modulus, modulusLen, nullptr);
+    BIGNUM* bn_e = BN_bin2bn(blob.publicExponent, 4, nullptr);
+    if (!bn_n || !bn_e) {
+        BN_free(bn_n);
+        BN_free(bn_e);
+        return nullptr;
+    }
+
+    OSSL_PARAM params[] = {
+        OSSL_PARAM_construct_BN("n", nullptr, 0),
+        OSSL_PARAM_construct_BN("e", nullptr, 0),
+        OSSL_PARAM_END
+    };
+
+    // 序列化 BIGNUM 为字节数组
+    int nLen = BN_num_bytes(bn_n);
+    int eLen = BN_num_bytes(bn_e);
+    std::vector<unsigned char> nBuf(static_cast<size_t>(nLen));
+    std::vector<unsigned char> eBuf(static_cast<size_t>(eLen));
+    BN_bn2bin(bn_n, nBuf.data());
+    BN_bn2bin(bn_e, eBuf.data());
+    BN_free(bn_n);
+    BN_free(bn_e);
+
+    params[0] = OSSL_PARAM_construct_BN("n", nBuf.data(), static_cast<size_t>(nLen));
+    params[1] = OSSL_PARAM_construct_BN("e", eBuf.data(), static_cast<size_t>(eLen));
+
+    EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_from_name(nullptr, "RSA", nullptr);
+    if (!ctx) return nullptr;
+
+    EVP_PKEY* pkey = nullptr;
+    if (EVP_PKEY_fromdata_init(ctx) != 1 ||
+        EVP_PKEY_fromdata(ctx, &pkey, EVP_PKEY_PUBLIC_KEY, params) != 1) {
+        EVP_PKEY_CTX_free(ctx);
+        return nullptr;
+    }
+    EVP_PKEY_CTX_free(ctx);
+    return pkey;
+}
+
+/**
+ * @brief 使用 OpenSSL 构建 CSR 的 CertificationRequestInfo (TBS) 部分
+ * @return TBS 的 DER 编码，失败返回空 QByteArray
+ */
+QByteArray buildCsrTbs(EVP_PKEY* pkey, const QString& cname, const QString& org,
+                       const QString& unit, bool /*isSm2*/) {
+    X509_REQ* req = X509_REQ_new();
+    if (!req) return {};
+
+    // 设置版本 v1 (值为 0)
+    X509_REQ_set_version(req, 0);
+
+    // 设置 Subject DN：C=CN, O=org, OU=unit, CN=cname
+    X509_NAME* subj = X509_REQ_get_subject_name(req);
+    X509_NAME_add_entry_by_txt(subj, "C", MBSTRING_ASC,
+        reinterpret_cast<const unsigned char*>("CN"), -1, -1, 0);
+    X509_NAME_add_entry_by_txt(subj, "O", MBSTRING_UTF8,
+        reinterpret_cast<const unsigned char*>(org.toUtf8().constData()), -1, -1, 0);
+    X509_NAME_add_entry_by_txt(subj, "OU", MBSTRING_UTF8,
+        reinterpret_cast<const unsigned char*>(unit.toUtf8().constData()), -1, -1, 0);
+    X509_NAME_add_entry_by_txt(subj, "CN", MBSTRING_UTF8,
+        reinterpret_cast<const unsigned char*>(cname.toUtf8().constData()), -1, -1, 0);
+
+    // 设置公钥
+    X509_REQ_set_pubkey(req, pkey);
+
+    // 序列化 TBS (CertificationRequestInfo)
+    unsigned char* tbsDer = nullptr;
+    int tbsLen = i2d_re_X509_REQ_tbs(req, &tbsDer);
+    X509_REQ_free(req);
+
+    if (tbsLen <= 0 || !tbsDer) {
+        return {};
+    }
+
+    QByteArray result(reinterpret_cast<const char*>(tbsDer), tbsLen);
+    OPENSSL_free(tbsDer);
+    return result;
+}
+
+/**
+ * @brief 将 ECCSIGNATUREBLOB 编码为 DER 格式的 ECDSA-Sig-Value
+ * ECDSA-Sig-Value ::= SEQUENCE { r INTEGER, s INTEGER }
+ */
+QByteArray encodeEccSignatureDer(const skf::ECCSIGNATUREBLOB& eccSig) {
+    // 从 64 字节数组的后 32 字节提取 r 和 s
+    BIGNUM* r = BN_bin2bn(eccSig.r + 32, 32, nullptr);
+    BIGNUM* s = BN_bin2bn(eccSig.s + 32, 32, nullptr);
+    if (!r || !s) {
+        BN_free(r);
+        BN_free(s);
+        return {};
+    }
+
+    // 使用 OpenSSL ECDSA_SIG 进行 DER 编码
+    ECDSA_SIG* sig = ECDSA_SIG_new();
+    // ECDSA_SIG_set0 接管 BIGNUM 所有权
+    ECDSA_SIG_set0(sig, r, s);
+
+    unsigned char* derBuf = nullptr;
+    int derLen = i2d_ECDSA_SIG(sig, &derBuf);
+    ECDSA_SIG_free(sig);
+
+    if (derLen <= 0 || !derBuf) {
+        return {};
+    }
+
+    QByteArray result(reinterpret_cast<const char*>(derBuf), derLen);
+    OPENSSL_free(derBuf);
+    return result;
+}
+
+/**
+ * @brief 编码 DER 长度字段
+ */
+QByteArray derEncodeLength(int length) {
+    QByteArray result;
+    if (length < 0x80) {
+        result.append(static_cast<char>(length));
+    } else if (length < 0x100) {
+        result.append('\x81');
+        result.append(static_cast<char>(length));
+    } else {
+        result.append('\x82');
+        result.append(static_cast<char>((length >> 8) & 0xFF));
+        result.append(static_cast<char>(length & 0xFF));
+    }
+    return result;
+}
+
+/**
+ * @brief 组装最终的 CSR DER 编码
+ * CertificationRequest ::= SEQUENCE { TBS, signatureAlgorithm, signatureValue BIT STRING }
+ */
+QByteArray assembleCsrDer(const QByteArray& tbsDer, const QByteArray& signatureValue, bool isSm2) {
+    // 签名算法标识 DER（预编码的固定字节）
+    // SM2-with-SM3: SEQUENCE { OID 1.2.156.10197.1.501 }
+    static const QByteArray SM2_WITH_SM3_ALG_ID(
+        "\x30\x0A\x06\x08\x2A\x81\x1C\xCF\x55\x01\x83\x75", 12);
+    // SHA256-with-RSA: SEQUENCE { OID 1.2.840.113549.1.1.11, NULL }
+    static const QByteArray SHA256_WITH_RSA_ALG_ID(
+        "\x30\x0D\x06\x09\x2A\x86\x48\x86\xF7\x0D\x01\x01\x0B\x05\x00", 15);
+
+    const QByteArray& sigAlgDer = isSm2 ? SM2_WITH_SM3_ALG_ID : SHA256_WITH_RSA_ALG_ID;
+
+    // BIT STRING 封装签名值
+    int bitStringContentLen = signatureValue.size() + 1;  // +1 for unused bits byte
+    QByteArray bitString;
+    bitString.append('\x03');
+    bitString.append(derEncodeLength(bitStringContentLen));
+    bitString.append('\x00');  // unused bits = 0
+    bitString.append(signatureValue);
+
+    // 最外层 SEQUENCE 封装
+    QByteArray content;
+    content.append(tbsDer);
+    content.append(sigAlgDer);
+    content.append(bitString);
+
+    QByteArray csrDer;
+    csrDer.append('\x30');
+    csrDer.append(derEncodeLength(content.size()));
+    csrDer.append(content);
+
+    return csrDer;
+}
+
+}  // namespace
+
+Result<QByteArray> SkfPlugin::generateCsr(const QString& devName, const QString& appName,
+                                            const QString& containerName, const QVariantMap& args) {
+    QMutexLocker locker(&mutex_);
+
+    // 解析参数
+    bool renewKey = args.value("renewKey", false).toBool();
+    QString keyType = args.value("keyType", "SM2").toString().toUpper();
+    int keySize = args.value("keySize", 2048).toInt();
+    QString cname = args.value("cname", "SKFTool").toString();
+    QString org = args.value("org", "TrustAsia").toString();
+    QString unit = args.value("unit", "TrustAsia").toString();
+
+    bool isSm2 = (keyType == "SM2");
+
+    // 检查登录状态（密钥生成和签名操作需要先登录应用）
+    QString loginKey = devName + "/" + appName;
+    if (!loginCache_.contains(loginKey)) {
+        qWarning() << "[generateCsr] 应用未登录, devName:" << devName << "appName:" << appName;
+        return Result<QByteArray>::err(
+            Error(Error::NotLoggedIn, "App not logged in, please login first", "SkfPlugin::generateCsr"));
+    }
+
+    // 打开容器
+    auto containerResult = openContainerHandle(devName, appName, containerName);
+    if (containerResult.isErr()) {
+        return Result<QByteArray>::err(containerResult.error());
+    }
+
+    // 步骤 1: 如果 renew=true，重新生成密钥对
+    if (renewKey) {
+        if (isSm2) {
+            if (!lib_->GenECCKeyPair) {
+                closeContainerHandle(devName, appName, containerName);
+                return Result<QByteArray>::err(
+                    Error(Error::PluginLoadFailed, "SKF_GenECCKeyPair not available", "SkfPlugin::generateCsr"));
+            }
+            skf::ECCPUBLICKEYBLOB tmpPubKey;
+            std::memset(&tmpPubKey, 0, sizeof(tmpPubKey));
+            skf::ULONG ret = lib_->GenECCKeyPair(containerResult.value(), skf::SGD_SM2_1, &tmpPubKey);
+            if (ret != skf::SAR_OK) {
+                closeContainerHandle(devName, appName, containerName);
+                return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_GenECCKeyPair"));
+            }
+        } else {
+            if (!lib_->GenRSAKeyPair) {
+                closeContainerHandle(devName, appName, containerName);
+                return Result<QByteArray>::err(
+                    Error(Error::PluginLoadFailed, "SKF_GenRSAKeyPair not available", "SkfPlugin::generateCsr"));
+            }
+            skf::RSAPUBLICKEYBLOB tmpPubKey;
+            std::memset(&tmpPubKey, 0, sizeof(tmpPubKey));
+            skf::ULONG ret = lib_->GenRSAKeyPair(containerResult.value(), static_cast<skf::ULONG>(keySize), &tmpPubKey);
+            if (ret != skf::SAR_OK) {
+                closeContainerHandle(devName, appName, containerName);
+                return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_GenRSAKeyPair"));
+            }
+        }
+    }
+
+    // 步骤 2: 导出签名公钥并创建 OpenSSL EVP_PKEY
+    if (!lib_->ExportPublicKey) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QByteArray>::err(
+            Error(Error::PluginLoadFailed, "SKF_ExportPublicKey not available", "SkfPlugin::generateCsr"));
+    }
+
+    EvpPKeyGuard pkeyGuard;
+    skf::ECCPUBLICKEYBLOB eccPubKey;
+    std::memset(&eccPubKey, 0, sizeof(eccPubKey));
+    skf::RSAPUBLICKEYBLOB rsaPubKey;
+    std::memset(&rsaPubKey, 0, sizeof(rsaPubKey));
+
+    if (isSm2) {
+        skf::ULONG pubKeyLen = sizeof(eccPubKey);
+        skf::ULONG ret = lib_->ExportPublicKey(containerResult.value(), true,
+            reinterpret_cast<skf::BYTE*>(&eccPubKey), &pubKeyLen);
+        if (ret != skf::SAR_OK) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_ExportPublicKey"));
+        }
+        pkeyGuard.pkey = createSm2EvpPKey(eccPubKey);
+    } else {
+        skf::ULONG pubKeyLen = sizeof(rsaPubKey);
+        skf::ULONG ret = lib_->ExportPublicKey(containerResult.value(), true,
+            reinterpret_cast<skf::BYTE*>(&rsaPubKey), &pubKeyLen);
+        if (ret != skf::SAR_OK) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_ExportPublicKey"));
+        }
+        pkeyGuard.pkey = createRsaEvpPKey(rsaPubKey);
+    }
+
+    if (!pkeyGuard.pkey) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QByteArray>::err(
+            Error(Error::Fail, "Failed to create EVP_PKEY from SKF public key", "SkfPlugin::generateCsr"));
+    }
+
+    // 步骤 3: 使用 OpenSSL 构建 CertificationRequestInfo (TBS)
+    QByteArray certReqInfoDer = buildCsrTbs(pkeyGuard.pkey, cname, org, unit, isSm2);
+    if (certReqInfoDer.isEmpty()) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QByteArray>::err(
+            Error(Error::Fail, "Failed to build CSR TBS with OpenSSL", "SkfPlugin::generateCsr"));
+    }
+
+    // 步骤 4: 使用 SKF 硬件对 TBS 进行签名
+    QByteArray signatureValue;
+
+    if (isSm2) {
+        // SM2 签名：先计算 SM3 哈希（含 SM2 预处理），再签名
+        if (!lib_->DigestInit || !lib_->Digest || !lib_->ECCSignData) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(
+                Error(Error::PluginLoadFailed, "SM2 sign functions not available", "SkfPlugin::generateCsr"));
+        }
+
+        // 获取设备句柄用于哈希
+        auto devResult = openDevice(devName);
+        if (devResult.isErr()) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(devResult.error());
+        }
+
+        // SM3 哈希初始化（含 SM2 预处理）
+        skf::HANDLE hHash = nullptr;
+        const char* defaultId = "1234567812345678";
+        skf::ULONG idLen = 16;
+        skf::ULONG ret = lib_->DigestInit(
+            devResult.value(), skf::SGD_SM3,
+            &eccPubKey,
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(defaultId)),
+            idLen, &hHash);
+        if (ret != skf::SAR_OK || !hHash) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_DigestInit"));
+        }
+
+        // 计算哈希
+        QByteArray digest(32, 0);
+        skf::ULONG digestLen = 32;
+        ret = lib_->Digest(hHash,
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(certReqInfoDer.constData())),
+            static_cast<skf::ULONG>(certReqInfoDer.size()),
+            reinterpret_cast<skf::BYTE*>(digest.data()), &digestLen);
+        if (ret != skf::SAR_OK) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_Digest"));
+        }
+
+        // ECC 签名
+        skf::ECCSIGNATUREBLOB eccSig;
+        std::memset(&eccSig, 0, sizeof(eccSig));
+        ret = lib_->ECCSignData(containerResult.value(),
+            reinterpret_cast<skf::BYTE*>(digest.data()), 32, &eccSig);
+        if (ret != skf::SAR_OK) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_ECCSignData"));
+        }
+
+        // 使用 OpenSSL ECDSA_SIG 进行 DER 编码
+        signatureValue = encodeEccSignatureDer(eccSig);
+        if (signatureValue.isEmpty()) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(
+                Error(Error::Fail, "Failed to encode ECC signature", "SkfPlugin::generateCsr"));
+        }
+    } else {
+        // RSA 签名：SHA-256 哈希 + SKF_RSASignData
+        if (!lib_->RSASignData) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(
+                Error(Error::PluginLoadFailed, "SKF_RSASignData not available", "SkfPlugin::generateCsr"));
+        }
+
+        // 使用 OpenSSL 计算 SHA-256 哈希
+        unsigned int sha256Len = 0;
+        unsigned char sha256Hash[EVP_MAX_MD_SIZE];
+        EVP_MD_CTX* mdCtx = EVP_MD_CTX_new();
+        EVP_DigestInit_ex(mdCtx, EVP_sha256(), nullptr);
+        EVP_DigestUpdate(mdCtx, certReqInfoDer.constData(), static_cast<size_t>(certReqInfoDer.size()));
+        EVP_DigestFinal_ex(mdCtx, sha256Hash, &sha256Len);
+        EVP_MD_CTX_free(mdCtx);
+
+        // 构建 PKCS#1 v1.5 DigestInfo（使用 OpenSSL 编码）
+        // DigestInfo ::= SEQUENCE { AlgorithmIdentifier, OCTET STRING hash }
+        X509_ALGOR* digestAlg = X509_ALGOR_new();
+        X509_ALGOR_set0(digestAlg, OBJ_nid2obj(NID_sha256), V_ASN1_NULL, nullptr);
+        unsigned char* algDer = nullptr;
+        int algDerLen = i2d_X509_ALGOR(digestAlg, &algDer);
+        X509_ALGOR_free(digestAlg);
+
+        // DigestInfo 手动组装: SEQUENCE { algId, OCTET STRING hash }
+        // OCTET STRING 封装 hash
+        QByteArray hashOctetString;
+        hashOctetString.append('\x04');
+        hashOctetString.append(static_cast<char>(sha256Len));
+        hashOctetString.append(reinterpret_cast<const char*>(sha256Hash), static_cast<int>(sha256Len));
+
+        QByteArray digestInfoContent;
+        digestInfoContent.append(reinterpret_cast<const char*>(algDer), algDerLen);
+        digestInfoContent.append(hashOctetString);
+        OPENSSL_free(algDer);
+
+        // SEQUENCE 封装
+        QByteArray digestInfo;
+        digestInfo.append('\x30');
+        digestInfo.append(derEncodeLength(digestInfoContent.size()));
+        digestInfo.append(digestInfoContent);
+
+        // RSA 硬件签名
+        QByteArray rsaSig(512, 0);  // 最大 4096 位
+        skf::ULONG rsaSigLen = static_cast<skf::ULONG>(rsaSig.size());
+        skf::ULONG ret = lib_->RSASignData(containerResult.value(),
+            reinterpret_cast<skf::BYTE*>(digestInfo.data()),
+            static_cast<skf::ULONG>(digestInfo.size()),
+            reinterpret_cast<skf::BYTE*>(rsaSig.data()), &rsaSigLen);
+        if (ret != skf::SAR_OK) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_RSASignData"));
+        }
+        rsaSig.resize(static_cast<int>(rsaSigLen));
+        signatureValue = rsaSig;
+    }
+
+    closeContainerHandle(devName, appName, containerName);
+
+    // 步骤 5: 组装最终的 CertificationRequest DER
+    QByteArray csrDer = assembleCsrDer(certReqInfoDer, signatureValue, isSm2);
+    return Result<QByteArray>::ok(csrDer);
 }
 
 //=== 证书管理 ===

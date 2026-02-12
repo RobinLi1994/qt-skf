@@ -58,6 +58,7 @@ struct CsrRequest {
     QString appName;
     QString containerName;
     QString keyPairType;  // "RSA_2048", "SM2_sm2p256v1" 等
+    bool renew = false;   // 是否重新生成密钥对
     QString cname;        // Common Name
     QString org;          // Organization
     QString unit;         // Organizational Unit

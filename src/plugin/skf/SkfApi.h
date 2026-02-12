@@ -386,6 +386,30 @@ using PFN_SKF_ECCSignData = ULONG(SKF_API*)(HCONTAINER hContainer, BYTE* pbData,
 using PFN_SKF_ECCVerify = ULONG(SKF_API*)(DEVHANDLE hDev, ECCPUBLICKEYBLOB* pPubKey, BYTE* pbData, ULONG ulDataLen,
                                           ECCSIGNATUREBLOB* pSignature);
 
+/**
+ * @brief RSA 签名
+ * @param hContainer 容器句柄
+ * @param pbData 待签名数据（哈希值）
+ * @param ulDataLen 数据长度
+ * @param pbSignature 签名结果缓冲区
+ * @param pulSignLen 输入：缓冲区大小；输出：签名长度
+ */
+using PFN_SKF_RSASignData = ULONG(SKF_API*)(HCONTAINER hContainer, BYTE* pbData, ULONG ulDataLen,
+                                            BYTE* pbSignature, PULONG pulSignLen);
+
+/**
+ * @brief RSA 验签
+ * @param hDev 设备句柄
+ * @param pRSAPubKeyBlob 公钥
+ * @param pbData 原始数据（哈希值）
+ * @param ulDataLen 数据长度
+ * @param pbSignature 签名数据
+ * @param ulSignLen 签名长度
+ */
+using PFN_SKF_RSAVerify = ULONG(SKF_API*)(DEVHANDLE hDev, RSAPUBLICKEYBLOB* pRSAPubKeyBlob,
+                                          BYTE* pbData, ULONG ulDataLen,
+                                          BYTE* pbSignature, ULONG ulSignLen);
+
 //=== 文件操作函数指针类型 ===
 
 /**

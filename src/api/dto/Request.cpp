@@ -95,43 +95,35 @@ Result<void> LogoutRequest::validate() const {
 Result<CsrRequest> CsrRequest::fromJson(const QJsonObject& json) {
     auto r = requireJsonField(json, "serialNumber");
     if (r.isErr()) return Result<CsrRequest>::err(r.error());
-    r = requireJsonField(json, "appName");
-    if (r.isErr()) return Result<CsrRequest>::err(r.error());
-    r = requireJsonField(json, "containerName");
-    if (r.isErr()) return Result<CsrRequest>::err(r.error());
-    r = requireJsonField(json, "keyPairType");
-    if (r.isErr()) return Result<CsrRequest>::err(r.error());
-    r = requireJsonField(json, "cname");
-    if (r.isErr()) return Result<CsrRequest>::err(r.error());
 
     CsrRequest req;
     req.serialNumber = json["serialNumber"].toString();
-    req.appName = json["appName"].toString();
-    req.containerName = json["containerName"].toString();
-    req.keyPairType = json["keyPairType"].toString();
-    req.cname = json["cname"].toString();
-    req.org = json["org"].toString();
-    req.unit = json["unit"].toString();
+    req.appName = json.value("appName").toString();
+    req.containerName = json.value("containerName").toString();
+    req.keyPairType = json.value("keyPairType").toString();
+    req.renew = json.value("renew").toBool(false);
+    req.cname = json.value("cname").toString();
+    req.org = json.value("org").toString();
+    req.unit = json.value("unit").toString();
     return Result<CsrRequest>::ok(std::move(req));
 }
 
 Result<void> CsrRequest::validate() const {
     auto r = requireNonEmpty(serialNumber, "serialNumber", "CsrRequest::validate");
     if (r.isErr()) return r;
+    // appName, containerName, cname, org, unit 在 handler 中填充默认值
+    // 这里只校验填充默认值后的必填项
     r = requireNonEmpty(appName, "appName", "CsrRequest::validate");
     if (r.isErr()) return r;
     r = requireNonEmpty(containerName, "containerName", "CsrRequest::validate");
     if (r.isErr()) return r;
-    r = requireNonEmpty(keyPairType, "keyPairType", "CsrRequest::validate");
+    r = requireNonEmpty(cname, "cname", "CsrRequest::validate");
     if (r.isErr()) return r;
-    // 校验 keyPairType 合法值
-    static const QList<QString> validKeyTypes = {
-        "RSA_2048", "RSA_3072", "RSA_4096", "SM2_sm2p256v1"};
-    if (!validKeyTypes.contains(keyPairType)) {
-        return Result<void>::err(
-            Error(Error::InvalidParam, "invalid keyPairType", "CsrRequest::validate"));
-    }
-    return requireNonEmpty(cname, "cname", "CsrRequest::validate");
+    r = requireNonEmpty(org, "org", "CsrRequest::validate");
+    if (r.isErr()) return r;
+    r = requireNonEmpty(unit, "unit", "CsrRequest::validate");
+    if (r.isErr()) return r;
+    return Result<void>::ok();
 }
 
 // ==============================================================================

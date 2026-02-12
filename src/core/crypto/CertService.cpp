@@ -26,6 +26,16 @@ Result<QByteArray> CertService::generateKeyPair(const QString& devName, const QS
     return plugin->generateKeyPair(devName, appName, containerName, keyType);
 }
 
+Result<QByteArray> CertService::generateCsr(const QString& devName, const QString& appName,
+                                              const QString& containerName, const QVariantMap& args) {
+    auto* plugin = PluginManager::instance().activePlugin();
+    if (!plugin) {
+        return Result<QByteArray>::err(
+            Error(Error::NoActiveModule, "No active plugin", "CertService::generateCsr"));
+    }
+    return plugin->generateCsr(devName, appName, containerName, args);
+}
+
 Result<void> CertService::importCert(const QString& devName, const QString& appName, const QString& containerName,
                                       const QByteArray& certData, bool isSignCert) {
     auto* plugin = PluginManager::instance().activePlugin();

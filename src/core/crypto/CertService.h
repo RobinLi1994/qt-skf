@@ -25,6 +25,8 @@ public:
 
     Result<QByteArray> generateKeyPair(const QString& devName, const QString& appName,
                                        const QString& containerName, const QString& keyType);
+    Result<QByteArray> generateCsr(const QString& devName, const QString& appName, const QString& containerName,
+                                    const QVariantMap& args);
     Result<void> importCert(const QString& devName, const QString& appName, const QString& containerName,
                             const QByteArray& certData, bool isSignCert);
     Result<QByteArray> exportCert(const QString& devName, const QString& appName, const QString& containerName,

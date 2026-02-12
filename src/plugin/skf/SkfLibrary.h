@@ -114,10 +114,12 @@ public:
     skf::PFN_SKF_DigestUpdate DigestUpdate = nullptr;
     skf::PFN_SKF_DigestFinal DigestFinal = nullptr;
 
-    //=== 签名验签函数指针 (2 个) ===
+    //=== 签名验签函数指针 (4 个) ===
 
     skf::PFN_SKF_ECCSignData ECCSignData = nullptr;
     skf::PFN_SKF_ECCVerify ECCVerify = nullptr;
+    skf::PFN_SKF_RSASignData RSASignData = nullptr;
+    skf::PFN_SKF_RSAVerify RSAVerify = nullptr;
 
     //=== 文件操作函数指针 (5 个) ===
 
