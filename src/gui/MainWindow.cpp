@@ -7,7 +7,9 @@
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QHBoxLayout>
 #include <QIcon>
+#include <QLabel>
 
 #include <ElaContentDialog.h>
 #include <ElaStatusBar.h>
@@ -47,11 +49,22 @@ MainWindow::MainWindow(QWidget* parent) : ElaWindow(parent) {
 
     setupNavigation();
 
-    // 状态栏
+    // 状态栏（用单个容器避免 QStatusBar 默认分隔线）
     auto* statusBar = new ElaStatusBar(this);
+    statusBar->setSizeGripEnabled(false);
+    auto* statusWidget = new QWidget(this);
+    auto* statusLayout = new QHBoxLayout(statusWidget);
+    statusLayout->setContentsMargins(0, 0, 0, 0);
+    statusLayout->setSpacing(4);
     auto* statusText = new ElaText("就绪", this);
     statusText->setTextPixelSize(14);
-    statusBar->addWidget(statusText);
+    statusLayout->addWidget(statusText);
+    auto* statusIcon = new QLabel("●", this);
+    statusIcon->setStyleSheet("color: #2ecc71; font-size: 14px;");
+    statusIcon->setFixedSize(16, 16);
+    statusIcon->setAlignment(Qt::AlignCenter);
+    statusLayout->addWidget(statusIcon);
+    statusBar->addWidget(statusWidget);
     setStatusBar(statusBar);
 
     // 关闭确认对话框
