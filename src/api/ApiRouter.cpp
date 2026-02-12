@@ -43,6 +43,7 @@ void ApiRouter::setupRoutes(PublicHandlers* publicHandlers) {
     // Business
     addRoute(HttpMethod::GET, "/api/v1/enum-dev", BusinessHandlers::handleEnumDev);
     addRoute(HttpMethod::POST, "/api/v1/login", BusinessHandlers::handleLogin);
+    addRoute(HttpMethod::POST, "/api/v1/logout", BusinessHandlers::handleLogout);
     addRoute(HttpMethod::POST, "/api/v1/csr", BusinessHandlers::handleGenCsr);
     addRoute(HttpMethod::POST, "/api/v1/import-cert", BusinessHandlers::handleImportCert);
     addRoute(HttpMethod::GET, "/api/v1/export-cert", BusinessHandlers::handleExportCert);

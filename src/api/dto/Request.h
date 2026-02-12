@@ -38,6 +38,18 @@ struct LoginRequest {
 };
 
 /**
+ * @brief 登出请求
+ * POST /api/v1/logout
+ */
+struct LogoutRequest {
+    QString serialNumber;
+    QString appName;  // 可选，为空时使用默认值
+
+    static Result<LogoutRequest> fromJson(const QJsonObject& json);
+    Result<void> validate() const;
+};
+
+/**
  * @brief 生成 CSR 请求
  * POST /api/v1/csr
  */

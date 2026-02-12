@@ -91,6 +91,53 @@ HttpResponse BusinessHandlers::handleLogin(const HttpRequest& request) {
     return resp;
 }
 
+HttpResponse BusinessHandlers::handleLogout(const HttpRequest& request) {
+    auto jsonResult = request.jsonBody();
+    if (jsonResult.isErr()) {
+        HttpResponse resp;
+        resp.setError(jsonResult.error());
+        return resp;
+    }
+
+    auto reqResult = LogoutRequest::fromJson(jsonResult.value());
+    if (reqResult.isErr()) {
+        HttpResponse resp;
+        resp.setError(reqResult.error());
+        return resp;
+    }
+
+    auto& req = reqResult.value();
+
+    // 填充默认值
+    if (req.appName.isEmpty()) {
+        req.appName = Config::instance().defaultAppName();
+    }
+
+    auto valResult = req.validate();
+    if (valResult.isErr()) {
+        HttpResponse resp;
+        resp.setError(valResult.error());
+        return resp;
+    }
+
+    auto result = AppService::instance().logout(req.serialNumber, req.appName, false);
+
+    HttpResponse resp;
+    QJsonObject body;
+    if (result.isErr()) {
+        body["code"] = static_cast<int>(result.error().code());
+        body["message"] = result.error().friendlyMessage();
+        body["data"] = QJsonValue::Null;
+    } else {
+        body["code"] = 0;
+        body["message"] = "success";
+        body["data"] = QJsonValue::Null;
+    }
+    resp.setSuccess();
+    resp.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
+    return resp;
+}
+
 HttpResponse BusinessHandlers::handleGenCsr(const HttpRequest& request) {
     auto jsonResult = request.jsonBody();
     if (jsonResult.isErr()) {

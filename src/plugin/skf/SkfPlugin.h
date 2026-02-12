@@ -10,6 +10,7 @@
 #include <QMap>
 #include <QMutex>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <memory>
 
@@ -210,6 +211,7 @@ private:
 
     std::unique_ptr<SkfLibrary> lib_;  ///< SKF 库实例
     QMap<QString, HandleInfo> handles_;  ///< 句柄映射表
+    QSet<QString> loginCache_;  ///< 登录状态缓存，key = "serialNumber/appName"
     mutable QMutex mutex_;  ///< 线程安全互斥锁
 };
 

@@ -257,9 +257,10 @@ public:
             return Result<CertInfo>::err(Error(Error::NotFound, "Certificate not found", "MockPlugin::getCertInfo"));
         }
         CertInfo info;
-        info.subject = "CN=Mock," + containerName;
-        info.issuer = "CN=MockCA";
-        info.isSignCert = isSignCert;
+        info.subjectDn = "CN=Mock," + containerName;
+        info.commonName = "Mock";
+        info.issuerDn = "CN=MockCA";
+        info.certType = isSignCert ? 0 : 1;
         info.rawData = certs_.value(key);
         return Result<CertInfo>::ok(info);
     }

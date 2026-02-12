@@ -71,6 +71,24 @@ Result<void> LoginRequest::validate() const {
 }
 
 // ==============================================================================
+// LogoutRequest
+// ==============================================================================
+
+Result<LogoutRequest> LogoutRequest::fromJson(const QJsonObject& json) {
+    auto r = requireJsonField(json, "serialNumber");
+    if (r.isErr()) return Result<LogoutRequest>::err(r.error());
+
+    LogoutRequest req;
+    req.serialNumber = json["serialNumber"].toString();
+    req.appName = json.value("appName").toString();
+    return Result<LogoutRequest>::ok(std::move(req));
+}
+
+Result<void> LogoutRequest::validate() const {
+    return requireNonEmpty(serialNumber, "serialNumber", "LogoutRequest::validate");
+}
+
+// ==============================================================================
 // CsrRequest
 // ==============================================================================
 

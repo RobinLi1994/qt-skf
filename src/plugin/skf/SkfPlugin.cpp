@@ -329,6 +329,16 @@ Result<QList<DeviceInfo>> SkfPlugin::enumDevices(bool /*login*/) {
             closeDevice(name);
         }
 
+        // 从独立的登录缓存中检查是否有已登录的应用
+        if (!info.serialNumber.isEmpty()) {
+            for (const auto& cacheKey : loginCache_) {
+                if (cacheKey.startsWith(info.serialNumber + "/")) {
+                    info.isLoggedIn = true;
+                    break;
+                }
+            }
+        }
+
         devices.append(info);
     }
 
@@ -555,17 +565,17 @@ Result<void> SkfPlugin::openApp(const QString& devName, const QString& appName, 
         return Result<void>::err(Error::fromSkf(ret, "SKF_VerifyPIN"));
     }
 
-    // 标记已登录
-    QString key = makeKey(devName, appName);
-    if (handles_.contains(key)) {
-        handles_[key].isLoggedIn = true;
-    }
+    // 写入登录缓存（独立于句柄缓存）
+    loginCache_.insert(devName + "/" + appName);
 
     return Result<void>::ok();
 }
 
 Result<void> SkfPlugin::closeApp(const QString& devName, const QString& appName) {
     QMutexLocker locker(&mutex_);
+
+    // 从登录缓存中删除
+    loginCache_.remove(devName + "/" + appName);
 
     closeAppHandle(devName, appName);
     return Result<void>::ok();
