@@ -45,9 +45,7 @@ void LoginDialog::setupUi() {
                                UiHelper::kSpaceXL, UiHelper::kSpaceXL);
     layout->setSpacing(UiHelper::kSpaceLG);
 
-    auto* formLayout = new QFormLayout;
-    formLayout->setSpacing(UiHelper::kSpaceMD);
-
+    // 角色选择
     auto* roleLayout = new QHBoxLayout;
     userRadio_ = new ElaRadioButton("用户");
     adminRadio_ = new ElaRadioButton("管理员");
@@ -58,18 +56,18 @@ void LoginDialog::setupUi() {
     roleLayout->addWidget(userRadio_);
     roleLayout->addWidget(adminRadio_);
     roleLayout->addStretch();
-    formLayout->addRow("角色:", roleLayout);
+    layout->addLayout(roleLayout);
 
+    // PIN 输入
     pinEdit_ = new ElaLineEdit;
     UiHelper::styleLineEdit(pinEdit_);
     pinEdit_->setEchoMode(QLineEdit::Password);
     pinEdit_->setPlaceholderText("请输入 PIN 码");
-    formLayout->addRow("PIN:", pinEdit_);
+    layout->addWidget(pinEdit_);
 
-    layout->addLayout(formLayout);
-
+    // 剩余尝试次数
     retryLabel_ = new QLabel;
-    retryLabel_->setStyleSheet("color: #666;");
+    retryLabel_->setStyleSheet("color: #ff4d4f; font-size: 13px;");
     layout->addWidget(retryLabel_);
 
     layout->addWidget(UiHelper::createDivider(this));

@@ -490,6 +490,10 @@ Result<QList<AppInfo>> SkfPlugin::enumApps(const QString& devName) {
     for (const auto& name : appNames) {
         AppInfo info;
         info.appName = name;
+        // 从登录缓存检查应用是否已登录
+        QString loginKey = devName + "/" + name;
+        info.isLoggedIn = loginCache_.contains(loginKey);
+        qDebug() << "[enumApps] app:" << name << "isLoggedIn:" << info.isLoggedIn;
         apps.append(info);
     }
 

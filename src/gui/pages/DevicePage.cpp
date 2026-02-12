@@ -1,6 +1,8 @@
 /**
  * @file DevicePage.cpp
  * @brief 设备管理页实现
+ *
+ * 三级钻取导航：设备列表 → 应用列表 → 应用详情（容器+文件）
  */
 
 #include "DevicePage.h"
@@ -9,6 +11,7 @@
 #include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QLabel>
 #include <QVBoxLayout>
 
 #include <ElaLineEdit.h>
@@ -17,6 +20,8 @@
 #include <ElaText.h>
 
 #include "gui/UiHelper.h"
+#include "gui/views/AppListView.h"
+#include "gui/views/AppDetailView.h"
 #include "core/device/DeviceService.h"
 #include "gui/dialogs/MessageBox.h"
 #include "plugin/PluginManager.h"
@@ -31,13 +36,16 @@ DevicePage::DevicePage(QWidget* parent) : ElaScrollPage(parent) {
     refreshTable();
 }
 
-QTableWidget* DevicePage::table() const { return table_; }
-
-ElaPushButton* DevicePage::refreshButton() const { return refreshButton_; }
-
-ElaScrollPageArea* DevicePage::detailsGroup() const { return detailsGroup_; }
-
 void DevicePage::setupUi() {
+    // === QStackedWidget 管理三级视图 ===
+    stack_ = new QStackedWidget(this);
+
+    // --- 视图 0: 设备列表 ---
+    deviceListWidget_ = new QWidget(this);
+    auto* devLayout = new QVBoxLayout(deviceListWidget_);
+    devLayout->setContentsMargins(0, 0, 0, 0);
+    devLayout->setSpacing(UiHelper::kSpaceMD);
+
     // 操作栏
     auto* headerArea = new ElaScrollPageArea(this);
     UiHelper::styleCard(headerArea);
@@ -51,10 +59,10 @@ void DevicePage::setupUi() {
     UiHelper::styleDefaultButton(refreshButton_);
     headerLayout->addWidget(refreshButton_);
 
-    // 表格
+    // 设备表格：序列号（可点击）、标签、制造商、操作
     table_ = new QTableWidget(0, 4, this);
     table_->setHorizontalHeaderLabels({"序列号", "标签", "制造商", "操作"});
-    table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+    table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);
@@ -81,15 +89,23 @@ void DevicePage::setupUi() {
     detailsForm->addRow("固件版本:", fwVersionValue_);
     detailsLayout->addLayout(detailsForm);
 
-    // 组装到中心区域
-    auto* centralWidget = new QWidget(this);
-    auto* centerLayout = new QVBoxLayout(centralWidget);
-    centerLayout->setContentsMargins(0, 0, 0, 0);
-    centerLayout->setSpacing(UiHelper::kSpaceMD);
-    centerLayout->addWidget(headerArea);
-    centerLayout->addWidget(table_, 1);
-    centerLayout->addWidget(detailsGroup_);
-    addCentralWidget(centralWidget, true, true, 0);
+    devLayout->addWidget(headerArea);
+    devLayout->addWidget(table_, 1);
+    devLayout->addWidget(detailsGroup_);
+
+    // --- 视图 1: 应用列表 ---
+    appListView_ = new AppListView(this);
+
+    // --- 视图 2: 应用详情（容器+文件 Tab）---
+    appDetailView_ = new AppDetailView(this);
+
+    // 添加到 stack
+    stack_->addWidget(deviceListWidget_);  // index 0
+    stack_->addWidget(appListView_);       // index 1
+    stack_->addWidget(appDetailView_);     // index 2
+    stack_->setCurrentIndex(0);
+
+    addCentralWidget(stack_, true, true, 0);
 }
 
 void DevicePage::connectSignals() {
@@ -111,6 +127,15 @@ void DevicePage::connectSignals() {
             [this](int row, int /*col*/, int /*prevRow*/, int /*prevCol*/) {
                 updateDetails(row);
             });
+
+    // 应用列表视图：返回 → 设备列表，详情 → 应用详情
+    connect(appListView_, &AppListView::backRequested, this, &DevicePage::navigateToDeviceList);
+    connect(appListView_, &AppListView::detailRequested, this, &DevicePage::navigateToAppDetail);
+
+    // 应用详情视图：返回 → 应用列表
+    connect(appDetailView_, &AppDetailView::backRequested, this, [this]() {
+        stack_->setCurrentIndex(1);
+    });
 }
 
 void DevicePage::refreshTable() {
@@ -122,6 +147,7 @@ void DevicePage::refreshTable() {
 
     auto result = DeviceService::instance().enumDevices(false);
     if (!result.isOk()) {
+        refreshing_ = false;
         return;
     }
 
@@ -130,28 +156,37 @@ void DevicePage::refreshTable() {
         int row = table_->rowCount();
         table_->insertRow(row);
 
-        table_->setItem(row, 0, new QTableWidgetItem(dev.serialNumber));
+        // 序列号列：蓝色可点击文字，点击跳转到应用列表
+        auto* snLabel = new QLabel(QString("<a href='#' style='color:#1677ff;text-decoration:none;'>%1</a>").arg(dev.serialNumber));
+        snLabel->setCursor(Qt::PointingHandCursor);
+        snLabel->setContentsMargins(16, 0, 16, 0);
+        connect(snLabel, &QLabel::linkActivated, this, [this, name = dev.deviceName]() {
+            navigateToAppList(name);
+        });
+        table_->setCellWidget(row, 0, snLabel);
+
         table_->setItem(row, 1, new QTableWidgetItem(dev.label));
         table_->setItem(row, 2, new QTableWidgetItem(dev.manufacturer));
 
+        // 操作链接（纯文字带颜色，无按钮边框）
         auto* actionWidget = new QWidget();
         auto* actionLayout = new QHBoxLayout(actionWidget);
-        actionLayout->setContentsMargins(2, 2, 2, 2);
+        actionLayout->setContentsMargins(4, 2, 4, 2);
+        actionLayout->setSpacing(16);
 
-        auto* setLabelBtn = new ElaPushButton("设置标签");
-        UiHelper::styleLinkButton(setLabelBtn);
-        connect(setLabelBtn, &ElaPushButton::clicked, this, [this, name = dev.deviceName]() {
+        auto* setLabelLink = UiHelper::createActionLink(ElaIconType::PenToSquare, "设置标签");
+        connect(setLabelLink, &QLabel::linkActivated, this, [this, name = dev.deviceName]() {
             onSetLabel(name);
         });
-        actionLayout->addWidget(setLabelBtn);
+        actionLayout->addWidget(setLabelLink);
 
-        auto* changeAuthBtn = new ElaPushButton("修改认证");
-        UiHelper::styleLinkButton(changeAuthBtn);
-        connect(changeAuthBtn, &ElaPushButton::clicked, this, [this, name = dev.deviceName]() {
+        auto* changeAuthLink = UiHelper::createActionLink(ElaIconType::Key, "修改认证");
+        connect(changeAuthLink, &QLabel::linkActivated, this, [this, name = dev.deviceName]() {
             onChangeAuth(name);
         });
-        actionLayout->addWidget(changeAuthBtn);
+        actionLayout->addWidget(changeAuthLink);
 
+        actionLayout->addStretch();
         table_->setCellWidget(row, 3, actionWidget);
     }
 
@@ -250,6 +285,24 @@ void DevicePage::onChangeAuth(const QString& devName) {
     } else {
         MessageBox::info(this, "成功", "设备认证密钥已修改");
     }
+}
+
+void DevicePage::navigateToAppList(const QString& devName) {
+    qDebug() << "[DevicePage] navigateToAppList:" << devName;
+    appListView_->setDevice(devName);
+    stack_->setCurrentIndex(1);
+}
+
+void DevicePage::navigateToAppDetail(const QString& devName, const QString& appName) {
+    qDebug() << "[DevicePage] navigateToAppDetail:" << devName << appName;
+    appDetailView_->setContext(devName, appName);
+    stack_->setCurrentIndex(2);
+}
+
+void DevicePage::navigateToDeviceList() {
+    qDebug() << "[DevicePage] navigateToDeviceList";
+    stack_->setCurrentIndex(0);
+    refreshTable();
 }
 
 }  // namespace wekey

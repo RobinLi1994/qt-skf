@@ -54,7 +54,8 @@ void ModulePage::setupUi() {
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Interactive);
-    table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::ResizeToContents);
+    table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
+    table_->horizontalHeader()->resizeSection(3, 150);
     UiHelper::styleTable(table_);
 
     // 组装到中心区域
@@ -118,27 +119,27 @@ void ModulePage::refreshTable() {
             : UiHelper::createDefaultTag("未激活");
         table_->setCellWidget(row, 2, statusTag);
 
-        // 操作列
+        // 操作链接（纯文字带颜色，无按钮边框）
         auto* actionWidget = new QWidget();
         auto* actionLayout = new QHBoxLayout(actionWidget);
-        actionLayout->setContentsMargins(2, 2, 2, 2);
+        actionLayout->setContentsMargins(4, 2, 4, 2);
+        actionLayout->setSpacing(16);
 
         if (!isActive) {
-            auto* activateBtn = new ElaPushButton("激活");
-            UiHelper::styleLinkButton(activateBtn);
-            connect(activateBtn, &ElaPushButton::clicked, this, [this, name]() {
+            auto* activateLink = UiHelper::createActionLink(ElaIconType::CircleCheck, "激活");
+            connect(activateLink, &QLabel::linkActivated, this, [this, name]() {
                 onActivateModule(name);
             });
-            actionLayout->addWidget(activateBtn);
+            actionLayout->addWidget(activateLink);
         }
 
-        auto* deleteBtn = new ElaPushButton("删除");
-        UiHelper::styleDangerLinkButton(deleteBtn);
-        connect(deleteBtn, &ElaPushButton::clicked, this, [this, name]() {
+        auto* deleteLink = UiHelper::createDangerLink(ElaIconType::TrashCan, "删除");
+        connect(deleteLink, &QLabel::linkActivated, this, [this, name]() {
             onDeleteModule(name);
         });
-        actionLayout->addWidget(deleteBtn);
+        actionLayout->addWidget(deleteLink);
 
+        actionLayout->addStretch();
         table_->setCellWidget(row, 3, actionWidget);
     }
 }

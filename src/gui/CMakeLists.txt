@@ -10,6 +10,8 @@ add_library(wekey_gui STATIC
     pages/AppPage.cpp
     pages/ContainerPage.cpp
     pages/FilePage.cpp
+    views/AppListView.cpp
+    views/AppDetailView.cpp
     pages/ConfigPage.cpp
     pages/LogPage.cpp
     dialogs/LoginDialog.cpp

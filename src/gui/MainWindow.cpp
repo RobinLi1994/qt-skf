@@ -18,11 +18,8 @@
 
 #include "SystemTray.h"
 #include "config/Config.h"
-#include "pages/AppPage.h"
 #include "pages/ConfigPage.h"
-#include "pages/ContainerPage.h"
 #include "pages/DevicePage.h"
-#include "pages/FilePage.h"
 #include "pages/LogPage.h"
 #include "pages/ModulePage.h"
 
@@ -116,9 +113,6 @@ void MainWindow::setupNavigation() {
     // ElaIconType 图标替代原有 SVG 图标
     addPageNode("模块管理", new ModulePage, ElaIconType::Puzzle);
     addPageNode("设备管理", new DevicePage, ElaIconType::MicrochipAi);
-    addPageNode("应用管理", new AppPage, ElaIconType::GridRound2);
-    addPageNode("容器管理", new ContainerPage, ElaIconType::BoxArchive);
-    addPageNode("文件管理", new FilePage, ElaIconType::FolderOpen);
 
     // 底部导航节点：配置和日志
     QString configKey;

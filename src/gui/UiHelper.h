@@ -12,6 +12,7 @@
 
 #pragma once
 
+#include <QBuffer>
 #include <QDialog>
 #include <QFont>
 #include <QFontMetrics>
@@ -22,6 +23,7 @@
 #include <QHeaderView>
 
 #include <ElaComboBox.h>
+#include <ElaIcon.h>
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
 #include <ElaScrollPageArea.h>
@@ -189,6 +191,95 @@ inline void styleDangerLinkButton(ElaPushButton* btn) {
 }
 
 // ============================================================
+// Ant Design 操作链接（表格操作列用，纯文字+颜色，无按钮边框）
+// ============================================================
+
+/**
+ * @brief 将 Ela 图标转为 base64 HTML img 标签
+ * @param icon Ela 图标类型
+ * @param color 图标颜色
+ * @param size 图标大小
+ * @return HTML img 标签字符串
+ */
+inline QString iconToHtmlImg(ElaIconType::IconName icon, const QColor& color, int size = 14) {
+    QIcon qicon = ElaIcon::getInstance()->getElaIcon(icon, size, color);
+    QPixmap pix = qicon.pixmap(size, size);
+    QByteArray ba;
+    QBuffer buffer(&ba);
+    buffer.open(QIODevice::WriteOnly);
+    pix.save(&buffer, "PNG");
+    return QString("<img src='data:image/png;base64,%1' width='%2' height='%2' style='vertical-align:middle;'>")
+        .arg(QString(ba.toBase64())).arg(size);
+}
+
+/**
+ * @brief 创建带图标的蓝色操作链接（单个 QLabel，图标内嵌 HTML，点击图标或文字均触发）
+ * @param icon Ela 图标类型
+ * @param text 显示文字
+ * @param parent 父组件
+ * @return QLabel*，使用 linkActivated 信号响应点击
+ */
+inline QLabel* createActionLink(ElaIconType::IconName icon, const QString& text, QWidget* parent = nullptr) {
+    QString imgTag = iconToHtmlImg(icon, QColor("#1677ff"));
+    auto* label = new QLabel(
+        QString("<a href='#' style='color:#1677ff;text-decoration:none;'>%1 %2</a>").arg(imgTag, text), parent);
+    label->setCursor(Qt::PointingHandCursor);
+    return label;
+}
+
+/**
+ * @brief 创建蓝色操作链接（无图标）
+ */
+inline QLabel* createActionLink(const QString& text, QWidget* parent = nullptr) {
+    auto* label = new QLabel(
+        QString("<a href='#' style='color:#1677ff;text-decoration:none;'>%1</a>").arg(text), parent);
+    label->setCursor(Qt::PointingHandCursor);
+    return label;
+}
+
+/**
+ * @brief 创建带图标的红色危险操作链接
+ */
+inline QLabel* createDangerLink(ElaIconType::IconName icon, const QString& text, QWidget* parent = nullptr) {
+    QString imgTag = iconToHtmlImg(icon, QColor("#ff4d4f"));
+    auto* label = new QLabel(
+        QString("<a href='#' style='color:#ff4d4f;text-decoration:none;'>%1 %2</a>").arg(imgTag, text), parent);
+    label->setCursor(Qt::PointingHandCursor);
+    return label;
+}
+
+/**
+ * @brief 创建红色危险操作链接（无图标）
+ */
+inline QLabel* createDangerLink(const QString& text, QWidget* parent = nullptr) {
+    auto* label = new QLabel(
+        QString("<a href='#' style='color:#ff4d4f;text-decoration:none;'>%1</a>").arg(text), parent);
+    label->setCursor(Qt::PointingHandCursor);
+    return label;
+}
+
+/**
+ * @brief 创建带图标的灰色禁用操作链接（不可点击）
+ */
+inline QLabel* createDisabledLink(ElaIconType::IconName icon, const QString& text, QWidget* parent = nullptr) {
+    QString imgTag = iconToHtmlImg(icon, QColor("#bfbfbf"));
+    auto* label = new QLabel(
+        QString("<span style='color:#bfbfbf;'>%1 %2</span>").arg(imgTag, text), parent);
+    label->setEnabled(false);
+    return label;
+}
+
+/**
+ * @brief 创建灰色禁用操作链接（无图标，不可点击）
+ */
+inline QLabel* createDisabledLink(const QString& text, QWidget* parent = nullptr) {
+    auto* label = new QLabel(
+        QString("<span style='color:#bfbfbf;'>%1</span>").arg(text), parent);
+    label->setEnabled(false);
+    return label;
+}
+
+// ============================================================
 // Ant Design Tag 标签样式（用于表格状态列）
 // QLabel 是原生 Qt 组件，QSS 生效
 // ============================================================
@@ -207,7 +298,7 @@ inline QWidget* createTagWidget(const QString& text, const QString& bgColor,
     wrapper->setObjectName("tagWrapper");
     wrapper->setStyleSheet("#tagWrapper { background: transparent; border: none; }");
     auto* layout = new QHBoxLayout(wrapper);
-    layout->setContentsMargins(4, 2, 4, 2);
+    layout->setContentsMargins(8, 4, 8, 4);
     layout->setAlignment(Qt::AlignCenter);
     auto* label = new QLabel(text, wrapper);
     label->setObjectName("tagLabel");
