@@ -32,12 +32,17 @@ Result<void> HttpServer::start(int port) {
     }
 
     tcpServer_ = new QTcpServer(this);
+
+    // 确保端口独占绑定，防止其他程序复用端口
+    // 注意：在 macOS 上，QTcpServer 默认行为已经是独占的
+    // 但我们显式记录这一点以便调试
     if (!tcpServer_->listen(QHostAddress::Any, static_cast<quint16>(port))) {
+        QString errorMsg = tcpServer_->errorString();
         delete tcpServer_;
         tcpServer_ = nullptr;
         return Result<void>::err(
             Error(Error::PortInUse,
-                  QString("failed to listen on port %1").arg(port),
+                  QString("failed to listen on port %1: %2").arg(port).arg(errorMsg),
                   "HttpServer::start"));
     }
 
@@ -137,6 +142,13 @@ void HttpServer::setRouter(ApiRouter* router) {
 
 QHttpServer* HttpServer::server() const {
     return server_;
+}
+
+bool HttpServer::isListening() const {
+    if (!running_ || !tcpServer_) {
+        return false;
+    }
+    return tcpServer_->isListening();
 }
 
 }  // namespace api

@@ -64,6 +64,12 @@ public:
      */
     [[nodiscard]] QHttpServer* server() const;
 
+    /**
+     * @brief 验证服务器是否真正在监听端口
+     * @return true 如果服务器正在监听
+     */
+    [[nodiscard]] bool isListening() const;
+
 signals:
     /**
      * @brief 服务器启动信号
