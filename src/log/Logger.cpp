@@ -5,6 +5,7 @@
 
 #include "log/Logger.h"
 
+#include <QDebug>
 #include <QDir>
 #include <QMutexLocker>
 #include <QTextStream>
@@ -111,6 +112,16 @@ void Logger::log(LogLevel level, const QString& message, const QString& source) 
     entry.level = level;
     entry.message = message;
     entry.source = source;
+
+    // 输出到控制台（Qt Creator 应用程序输出面板可见）
+    QString logLine = QString("[%1] [%2] %3")
+        .arg(logLevelToString(level), source, message);
+    switch (level) {
+        case LogLevel::Debug: qDebug().noquote() << logLine; break;
+        case LogLevel::Info:  qInfo().noquote() << logLine; break;
+        case LogLevel::Warn:  qWarning().noquote() << logLine; break;
+        case LogLevel::Error: qCritical().noquote() << logLine; break;
+    }
 
     writeToFile(entry);
     emit logAdded(entry);
