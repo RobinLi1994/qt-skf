@@ -107,6 +107,31 @@ struct BLOCKCIPHERPARAM {
 };
 
 /**
+ * @brief ECC 密文结构
+ */
+struct ECCCIPHERBLOB {
+    BYTE xCoordinate[64];   ///< X 坐标
+    BYTE yCoordinate[64];   ///< Y 坐标
+    BYTE hash[32];          ///< 哈希值
+    ULONG cipherLen;        ///< 密文长度
+    BYTE cipherData[1];     ///< 密文数据（变长，实际长度由 cipherLen 决定）
+};
+
+/**
+ * @brief ECC 加密私钥信封结构 (GMT-0016)
+ *
+ * 用于 SKF_ImportECCKeyPair，包含加密的私钥、加密公钥和对称密钥密文
+ */
+struct ENVELOPEDKEYBLOB {
+    ULONG version;                  ///< 版本号（固定为 1）
+    ULONG ulSymAlgId;               ///< 对称算法标识（如 SGD_SM4_ECB）
+    ULONG ulBits;                   ///< 密钥位长度（如 256）
+    BYTE cbEncryptedPriKey[64];     ///< 加密的私钥密文
+    ECCPUBLICKEYBLOB pubKey;        ///< 加密公钥
+    ECCCIPHERBLOB eccCipherBlob;    ///< 对称密钥密文
+};
+
+/**
  * @brief 文件属性
  */
 struct FILEATTRIBUTE {

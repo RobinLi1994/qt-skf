@@ -275,12 +275,24 @@ using PFN_SKF_ExportPublicKey = ULONG(SKF_API*)(HCONTAINER hContainer, BOOL bSig
 using PFN_SKF_GenECCKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ULONG ulAlgId, ECCPUBLICKEYBLOB* pBlob);
 
 /**
- * @brief 导入 ECC 公钥
+ * @brief 导入 ECC 加密密钥对（信封格式）
  * @param hContainer 容器句柄
- * @param pBlob 公钥数据
- * @param phKey 返回密钥句柄
+ * @param pEnvelopedKeyBlob 加密密钥信封数据（GMT-0016 ENVELOPEDKEYBLOB）
  */
-using PFN_SKF_ImportECCKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ECCPUBLICKEYBLOB* pBlob, void** phKey);
+using PFN_SKF_ImportECCKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ENVELOPEDKEYBLOB* pEnvelopedKeyBlob);
+
+/**
+ * @brief 导入 RSA 加密密钥对
+ * @param hContainer 容器句柄
+ * @param ulSymAlgId 对称算法标识
+ * @param pbWrappedKey 被加密的对称密钥
+ * @param ulWrappedKeyLen 对称密钥长度
+ * @param pbEncryptedData 被加密的私钥数据
+ * @param ulEncryptedDataLen 私钥数据长度
+ */
+using PFN_SKF_ImportRSAKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ULONG ulSymAlgId,
+                                                  BYTE* pbWrappedKey, ULONG ulWrappedKeyLen,
+                                                  BYTE* pbEncryptedData, ULONG ulEncryptedDataLen);
 
 /**
  * @brief 生成 RSA 密钥对

@@ -94,11 +94,12 @@ public:
     skf::PFN_SKF_CloseContainer CloseContainer = nullptr;
     skf::PFN_SKF_GetContainerType GetContainerType = nullptr;
 
-    //=== 密钥操作函数指针 (5 个) ===
+    //=== 密钥操作函数指针 (6 个) ===
 
     skf::PFN_SKF_ExportPublicKey ExportPublicKey = nullptr;
     skf::PFN_SKF_GenECCKeyPair GenECCKeyPair = nullptr;
     skf::PFN_SKF_ImportECCKeyPair ImportECCKeyPair = nullptr;
+    skf::PFN_SKF_ImportRSAKeyPair ImportRSAKeyPair = nullptr;
     skf::PFN_SKF_GenRSAKeyPair GenRSAKeyPair = nullptr;
     skf::PFN_SKF_GenRandom GenRandom = nullptr;
 

@@ -100,10 +100,13 @@ public:
     Result<QByteArray> generateCsr(const QString& devName, const QString& appName, const QString& containerName,
                                     const QVariantMap& args) override;
 
-    //--- 证书管理 (3 个方法) ---
+    //--- 证书管理 (4 个方法) ---
 
     Result<void> importCert(const QString& devName, const QString& appName, const QString& containerName,
                             const QByteArray& certData, bool isSignCert) override;
+    Result<void> importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
+                               const QByteArray& sigCert, const QByteArray& encCert,
+                               const QByteArray& encPrivate, bool nonGM) override;
     Result<QByteArray> exportCert(const QString& devName, const QString& appName, const QString& containerName,
                                   bool isSignCert) override;
     Result<CertInfo> getCertInfo(const QString& devName, const QString& appName, const QString& containerName,
@@ -112,9 +115,9 @@ public:
     //--- 签名验签 (2 个方法) ---
 
     Result<QByteArray> sign(const QString& devName, const QString& appName, const QString& containerName,
-                            const QByteArray& data, const QString& algorithm) override;
+                            const QByteArray& data) override;
     Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
-                        const QByteArray& data, const QByteArray& signature, const QString& algorithm) override;
+                        const QByteArray& data, const QByteArray& signature) override;
 
     //--- 文件操作 (4 个方法) ---
 

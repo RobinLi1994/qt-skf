@@ -29,14 +29,17 @@ public:
                                     const QVariantMap& args);
     Result<void> importCert(const QString& devName, const QString& appName, const QString& containerName,
                             const QByteArray& certData, bool isSignCert);
+    Result<void> importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
+                               const QByteArray& sigCert, const QByteArray& encCert,
+                               const QByteArray& encPrivate, bool nonGM);
     Result<QByteArray> exportCert(const QString& devName, const QString& appName, const QString& containerName,
                                   bool isSignCert);
     Result<CertInfo> getCertInfo(const QString& devName, const QString& appName, const QString& containerName,
                                  bool isSignCert);
     Result<QByteArray> sign(const QString& devName, const QString& appName, const QString& containerName,
-                            const QByteArray& data, const QString& algorithm);
+                            const QByteArray& data);
     Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
-                        const QByteArray& data, const QByteArray& signature, const QString& algorithm);
+                        const QByteArray& data, const QByteArray& signature);
 
 private:
     CertService();

@@ -58,10 +58,11 @@ void SkfLibrary::loadSymbols() {
     CloseContainer = loadSymbol<skf::PFN_SKF_CloseContainer>("SKF_CloseContainer");
     GetContainerType = loadSymbol<skf::PFN_SKF_GetContainerType>("SKF_GetContainerType");
 
-    // 密钥操作函数 (5 个)
+    // 密钥操作函数 (6 个)
     ExportPublicKey = loadSymbol<skf::PFN_SKF_ExportPublicKey>("SKF_ExportPublicKey");
     GenECCKeyPair = loadSymbol<skf::PFN_SKF_GenECCKeyPair>("SKF_GenECCKeyPair");
     ImportECCKeyPair = loadSymbol<skf::PFN_SKF_ImportECCKeyPair>("SKF_ImportECCKeyPair");
+    ImportRSAKeyPair = loadSymbol<skf::PFN_SKF_ImportRSAKeyPair>("SKF_ImportRSAKeyPair");
     GenRSAKeyPair = loadSymbol<skf::PFN_SKF_GenRSAKeyPair>("SKF_GenRSAKeyPair");
     GenRandom = loadSymbol<skf::PFN_SKF_GenRandom>("SKF_GenRandom");
 

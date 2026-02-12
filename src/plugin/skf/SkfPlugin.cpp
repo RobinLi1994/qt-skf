@@ -9,6 +9,7 @@
 
 #include <QCryptographicHash>
 #include <QMutexLocker>
+#include <QTimeZone>
 #include <cstring>
 
 #include <vector>
@@ -1366,6 +1367,335 @@ Result<void> SkfPlugin::importCert(const QString& devName, const QString& appNam
     return Result<void>::ok();
 }
 
+/**
+ * @brief 将 GMT-0009 ASN.1 格式的 SM2 加密密钥转换为 GMT-0016 ENVELOPEDKEYBLOB 二进制格式
+ *
+ * GMT-0009 ASN.1 结构:
+ * SEQUENCE {
+ *   cipherEncPriv  OCTET STRING,   -- 加密的私钥（32 bytes）
+ *   encPub         BIT STRING,     -- 加密公钥（65 bytes: 04+X+Y）
+ *   cipherSymKey   SEQUENCE {      -- SM2 加密的对称密钥
+ *     x            INTEGER,
+ *     y            INTEGER,
+ *     hash         OCTET STRING,   -- 32 bytes SM3 哈希
+ *     cipherTxt    OCTET STRING    -- 密文
+ *   }
+ * }
+ *
+ * @param keyData 原始密钥数据
+ * @return 成功返回 1024 字节的 ENVELOPEDKEYBLOB 缓冲区，失败返回错误
+ */
+static Result<QByteArray> parseGmt0009ToEnvelopedKeyBlob(const QByteArray& keyData) {
+    const unsigned char* raw = reinterpret_cast<const unsigned char*>(keyData.constData());
+    const unsigned char* p = raw;
+    long len = keyData.size();
+
+    // 解析外层 SEQUENCE
+    long totalLen = 0;
+    int tag = 0, cls = 0;
+    ASN1_get_object(&p, &totalLen, &tag, &cls, len);
+    if (tag != V_ASN1_SEQUENCE) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 key: invalid outer SEQUENCE", "parseGmt0009ToEnvelopedKeyBlob"));
+    }
+    const unsigned char* seqEnd = p + totalLen;
+
+    // 1. cipherEncPriv: OCTET STRING（加密的私钥）
+    long objLen = 0;
+    ASN1_get_object(&p, &objLen, &tag, &cls, seqEnd - p);
+    if (tag != V_ASN1_OCTET_STRING) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 key: cipherEncPriv not OCTET STRING", "parseGmt0009ToEnvelopedKeyBlob"));
+    }
+    QByteArray cipherEncPriv(reinterpret_cast<const char*>(p), static_cast<int>(objLen));
+    p += objLen;
+
+    // 2. encPub: BIT STRING（加密公钥，04+X+Y）
+    ASN1_get_object(&p, &objLen, &tag, &cls, seqEnd - p);
+    if (tag != V_ASN1_BIT_STRING) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 key: encPub not BIT STRING", "parseGmt0009ToEnvelopedKeyBlob"));
+    }
+    const unsigned char* pubData = p + 1;  // 跳过 unused bits byte
+    long pubLen = objLen - 1;
+    p += objLen;
+
+    // 3. cipherSymKey: SEQUENCE { x INTEGER, y INTEGER, hash OCTET STRING, cipherTxt OCTET STRING }
+    ASN1_get_object(&p, &objLen, &tag, &cls, seqEnd - p);
+    if (tag != V_ASN1_SEQUENCE) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 key: cipherSymKey not SEQUENCE", "parseGmt0009ToEnvelopedKeyBlob"));
+    }
+    const unsigned char* symSeqEnd = p + objLen;
+
+    // 3.1 x: INTEGER
+    ASN1_get_object(&p, &objLen, &tag, &cls, symSeqEnd - p);
+    if (tag != V_ASN1_INTEGER) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 key: x not INTEGER", "parseGmt0009ToEnvelopedKeyBlob"));
+    }
+    const unsigned char* xData = p;
+    long xLen = objLen;
+    if (xLen > 0 && xData[0] == 0x00) { xData++; xLen--; }  // 跳过前导 0x00
+    p += objLen;
+
+    // 3.2 y: INTEGER
+    ASN1_get_object(&p, &objLen, &tag, &cls, symSeqEnd - p);
+    if (tag != V_ASN1_INTEGER) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 key: y not INTEGER", "parseGmt0009ToEnvelopedKeyBlob"));
+    }
+    const unsigned char* yData = p;
+    long yLen = objLen;
+    if (yLen > 0 && yData[0] == 0x00) { yData++; yLen--; }
+    p += objLen;
+
+    // 3.3 hash: OCTET STRING（32 bytes）
+    ASN1_get_object(&p, &objLen, &tag, &cls, symSeqEnd - p);
+    if (tag != V_ASN1_OCTET_STRING) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 key: hash not OCTET STRING", "parseGmt0009ToEnvelopedKeyBlob"));
+    }
+    QByteArray hashData(reinterpret_cast<const char*>(p), static_cast<int>(objLen));
+    p += objLen;
+
+    // 3.4 cipherTxt: OCTET STRING
+    ASN1_get_object(&p, &objLen, &tag, &cls, symSeqEnd - p);
+    if (tag != V_ASN1_OCTET_STRING) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 key: cipherTxt not OCTET STRING", "parseGmt0009ToEnvelopedKeyBlob"));
+    }
+    QByteArray cipherTxt(reinterpret_cast<const char*>(p), static_cast<int>(objLen));
+
+    qDebug() << "[parseGmt0009ToEnvelopedKeyBlob] ASN.1 parsed:"
+             << "cipherEncPriv:" << cipherEncPriv.size()
+             << "pubLen:" << pubLen
+             << "x:" << xLen << "y:" << yLen
+             << "hash:" << hashData.size()
+             << "cipherTxt:" << cipherTxt.size();
+
+    // 构造 GMT-0016 ENVELOPEDKEYBLOB（匹配 Go 的转换逻辑）
+    QByteArray blob(1024, 0);
+    auto* buf = reinterpret_cast<uint8_t*>(blob.data());
+
+    // offset 0: Version = 1（小端）
+    buf[0] = 0x01;
+    // offset 4: SymAlgID = SGD_SM4_ECB = 0x00000401（小端）
+    buf[4] = 0x01; buf[5] = 0x04;
+    // offset 8: ulBits = 256（小端）
+    buf[8] = 0x00; buf[9] = 0x01;
+
+    // offset 12+32: cbEncryptedPriKey[64] 后半段放加密私钥密文
+    std::memcpy(buf + 44, cipherEncPriv.constData(), qMin(cipherEncPriv.size(), 32));
+
+    // offset 76: ECCPUBLICKEYBLOB.BitLen = 256
+    buf[76] = 0x00; buf[77] = 0x01;
+
+    // offset 80+32: xCoordinate, offset 144+32: yCoordinate
+    if (pubLen >= 33 && pubData[0] == 0x04) {
+        std::memcpy(buf + 112, pubData + 1, 32);     // X
+        if (pubLen >= 65) {
+            std::memcpy(buf + 176, pubData + 33, 32); // Y
+        }
+    }
+
+    // offset 208: ECCCIPHERBLOB
+    // xCoordinate[64]: 右对齐
+    if (xLen > 0) {
+        int n = qMin(static_cast<int>(xLen), 32);
+        std::memcpy(buf + 240 + (32 - n), xData, n);
+    }
+    // yCoordinate[64]: 右对齐
+    if (yLen > 0) {
+        int n = qMin(static_cast<int>(yLen), 32);
+        std::memcpy(buf + 304 + (32 - n), yData, n);
+    }
+    // hash[32]
+    std::memcpy(buf + 336, hashData.constData(), qMin(hashData.size(), 32));
+    // cipherLen（小端 4 字节）
+    uint32_t ctLen = static_cast<uint32_t>(cipherTxt.size());
+    buf[368] = ctLen & 0xFF;
+    buf[369] = (ctLen >> 8) & 0xFF;
+    buf[370] = (ctLen >> 16) & 0xFF;
+    buf[371] = (ctLen >> 24) & 0xFF;
+    // cipherData
+    std::memcpy(buf + 372, cipherTxt.constData(), cipherTxt.size());
+
+    return Result<QByteArray>::ok(blob);
+}
+
+Result<void> SkfPlugin::importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
+                                       const QByteArray& sigCert, const QByteArray& encCert,
+                                       const QByteArray& encPrivate, bool nonGM) {
+    QMutexLocker locker(&mutex_);
+
+    qDebug() << "[importKeyCert] devName:" << devName << "appName:" << appName
+             << "containerName:" << containerName << "nonGM:" << nonGM
+             << "sigCert size:" << sigCert.size()
+             << "encCert size:" << encCert.size()
+             << "encPrivate size:" << encPrivate.size();
+
+    // 打开容器（内部会打开设备和应用）
+    auto containerResult = openContainerHandle(devName, appName, containerName);
+    if (containerResult.isErr()) {
+        return Result<void>::err(containerResult.error());
+    }
+    skf::HCONTAINER hContainer = containerResult.value();
+
+    // 获取容器密钥类型：1=RSA, 2=SM2
+    // Go: keyType, _ := s.publicKeyType(hcon, container); nonGM = nonGM || keyType == 2
+    skf::ULONG containerType = 0;
+    if (lib_->GetContainerType) {
+        skf::ULONG ret = lib_->GetContainerType(hContainer, &containerType);
+        if (ret != skf::SAR_OK) {
+            qWarning() << "[importKeyCert] GetContainerType failed, ret:" << QString::number(ret, 16);
+            // 获取失败不阻塞，使用请求参数的 nonGM
+        } else {
+            qDebug() << "[importKeyCert] containerType:" << containerType << "(1=RSA, 2=SM2)";
+            // Go: nonGM = nonGM || keyType == 2  (注意：Go 里 keyType==2 对应非国密/RSA)
+            nonGM = nonGM || (containerType == 1);
+        }
+    }
+    qDebug() << "[importKeyCert] final nonGM:" << nonGM;
+
+    // === 导入签名证书 ===
+    if (!sigCert.isEmpty()) {
+        if (!lib_->ImportCertificate) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<void>::err(
+                Error(Error::PluginLoadFailed, "SKF_ImportCertificate not available", "SkfPlugin::importKeyCert"));
+        }
+        skf::ULONG ret = lib_->ImportCertificate(
+            hContainer, 1,
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(sigCert.constData())),
+            static_cast<skf::ULONG>(sigCert.size()));
+        if (ret != skf::SAR_OK) {
+            qWarning() << "[importKeyCert] import sigCert failed, ret:" << QString::number(ret, 16);
+            closeContainerHandle(devName, appName, containerName);
+            return Result<void>::err(Error::fromSkf(ret, "SKF_ImportCertificate(sigCert)"));
+        }
+        qDebug() << "[importKeyCert] sigCert imported successfully";
+    }
+
+    // === 导入加密证书 ===
+    if (!encCert.isEmpty()) {
+        if (!lib_->ImportCertificate) {
+            closeContainerHandle(devName, appName, containerName);
+            return Result<void>::err(
+                Error(Error::PluginLoadFailed, "SKF_ImportCertificate not available", "SkfPlugin::importKeyCert"));
+        }
+        skf::ULONG ret = lib_->ImportCertificate(
+            hContainer, 0,
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(encCert.constData())),
+            static_cast<skf::ULONG>(encCert.size()));
+        if (ret != skf::SAR_OK) {
+            qWarning() << "[importKeyCert] import encCert failed, ret:" << QString::number(ret, 16);
+            closeContainerHandle(devName, appName, containerName);
+            return Result<void>::err(Error::fromSkf(ret, "SKF_ImportCertificate(encCert)"));
+        }
+        qDebug() << "[importKeyCert] encCert imported successfully";
+    }
+
+    // === 导入加密私钥 ===
+    if (!encPrivate.isEmpty()) {
+        if (nonGM) {
+            // --- RSA 密钥对导入 ---
+            // Go: parseRSAEnvelopedKeyBlob 格式: 小端 4字节 symAlgId + 4字节 wrappedKeyLen + wrappedKey + encryptedData
+            if (!lib_->ImportRSAKeyPair) {
+                closeContainerHandle(devName, appName, containerName);
+                return Result<void>::err(
+                    Error(Error::PluginLoadFailed, "SKF_ImportRSAKeyPair not available", "SkfPlugin::importKeyCert"));
+            }
+
+            if (encPrivate.size() < 8) {
+                closeContainerHandle(devName, appName, containerName);
+                return Result<void>::err(
+                    Error(Error::InvalidParam, "RSA key data too short", "SkfPlugin::importKeyCert"));
+            }
+
+            const auto* raw = reinterpret_cast<const uint8_t*>(encPrivate.constData());
+            // 小端读取 symAlgId
+            skf::ULONG symAlgId = raw[0] | (raw[1] << 8) | (raw[2] << 16) | (raw[3] << 24);
+            // 小端读取 wrappedKeyLen
+            skf::ULONG wrappedKeyLen = raw[4] | (raw[5] << 8) | (raw[6] << 16) | (raw[7] << 24);
+
+            if (static_cast<int>(8 + wrappedKeyLen) > encPrivate.size()) {
+                closeContainerHandle(devName, appName, containerName);
+                return Result<void>::err(
+                    Error(Error::InvalidParam, "RSA wrappedKey length overflow", "SkfPlugin::importKeyCert"));
+            }
+
+            skf::BYTE* pbWrappedKey = const_cast<skf::BYTE*>(raw + 8);
+            skf::ULONG encDataLen = static_cast<skf::ULONG>(encPrivate.size()) - 8 - wrappedKeyLen;
+            skf::BYTE* pbEncData = const_cast<skf::BYTE*>(raw + 8 + wrappedKeyLen);
+
+            qDebug() << "[importKeyCert] RSA symAlgId:" << symAlgId
+                     << "wrappedKeyLen:" << wrappedKeyLen
+                     << "encDataLen:" << encDataLen;
+
+            skf::ULONG ret = lib_->ImportRSAKeyPair(
+                hContainer, symAlgId,
+                pbWrappedKey, wrappedKeyLen,
+                pbEncData, encDataLen);
+            if (ret != skf::SAR_OK) {
+                qWarning() << "[importKeyCert] SKF_ImportRSAKeyPair failed, ret:" << QString::number(ret, 16);
+                closeContainerHandle(devName, appName, containerName);
+                return Result<void>::err(Error::fromSkf(ret, "SKF_ImportRSAKeyPair"));
+            }
+            qDebug() << "[importKeyCert] RSA key pair imported successfully";
+        } else {
+            // --- SM2 密钥对导入 ---
+            // Go: 先尝试 ASN.1 解码 (GMT-0009)，再尝试直接 GMT-0016 小端格式
+            if (!lib_->ImportECCKeyPair) {
+                closeContainerHandle(devName, appName, containerName);
+                return Result<void>::err(
+                    Error(Error::PluginLoadFailed, "SKF_ImportECCKeyPair not available", "SkfPlugin::importKeyCert"));
+            }
+
+            // 检查是否为 GMT-0016 小端格式（Go: bytes.HasPrefix(key, {0x01,0x00,0x00,0x00,0x01,0x04,0x00,0x00})）
+            static const uint8_t GMT0016_PREFIX[] = {0x01, 0x00, 0x00, 0x00, 0x01, 0x04, 0x00, 0x00};
+            const auto* raw = reinterpret_cast<const uint8_t*>(encPrivate.constData());
+            bool isGmt0016 = (encPrivate.size() >= 8 &&
+                              std::memcmp(raw, GMT0016_PREFIX, sizeof(GMT0016_PREFIX)) == 0);
+
+            QByteArray evpKeyBuf;
+            skf::ENVELOPEDKEYBLOB* pEvpKey = nullptr;
+
+            if (isGmt0016) {
+                // 直接使用 GMT-0016 格式
+                qDebug() << "[importKeyCert] SM2 key: GMT-0016 format detected";
+                pEvpKey = reinterpret_cast<skf::ENVELOPEDKEYBLOB*>(
+                    const_cast<char*>(encPrivate.constData()));
+            } else {
+                // GMT-0009 ASN.1 → GMT-0016 ENVELOPEDKEYBLOB 转换
+                qDebug() << "[importKeyCert] SM2 key: trying ASN.1 (GMT-0009) decode";
+                auto blobResult = parseGmt0009ToEnvelopedKeyBlob(encPrivate);
+                if (blobResult.isErr()) {
+                    closeContainerHandle(devName, appName, containerName);
+                    return Result<void>::err(blobResult.error());
+                }
+                evpKeyBuf = blobResult.value();
+                pEvpKey = reinterpret_cast<skf::ENVELOPEDKEYBLOB*>(evpKeyBuf.data());
+            }
+
+            qDebug() << "[importKeyCert] SM2 ENVELOPEDKEYBLOB version:" << pEvpKey->version
+                     << "symAlgId:" << pEvpKey->ulSymAlgId
+                     << "bits:" << pEvpKey->ulBits;
+
+            skf::ULONG ret = lib_->ImportECCKeyPair(hContainer, pEvpKey);
+            if (ret != skf::SAR_OK) {
+                qWarning() << "[importKeyCert] SKF_ImportECCKeyPair failed, ret:" << QString::number(ret, 16);
+                closeContainerHandle(devName, appName, containerName);
+                return Result<void>::err(Error::fromSkf(ret, "SKF_ImportECCKeyPair"));
+            }
+            qDebug() << "[importKeyCert] SM2 key pair imported successfully";
+        }
+    }
+
+    closeContainerHandle(devName, appName, containerName);
+    return Result<void>::ok();
+}
+
 Result<QByteArray> SkfPlugin::exportCert(const QString& devName, const QString& appName,
                                           const QString& containerName, bool isSignCert) {
     QMutexLocker locker(&mutex_);
@@ -1461,7 +1791,7 @@ Result<CertInfo> SkfPlugin::getCertInfo(const QString& devName, const QString& a
 //=== 签名验签 ===
 
 Result<QByteArray> SkfPlugin::sign(const QString& devName, const QString& appName, const QString& containerName,
-                                    const QByteArray& data, const QString& /*algorithm*/) {
+                                    const QByteArray& data) {
 
     QMutexLocker locker(&mutex_);
 
@@ -1641,7 +1971,7 @@ Result<QByteArray> SkfPlugin::sign(const QString& devName, const QString& appNam
 }
 
 Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, const QString& containerName,
-                                const QByteArray& data, const QByteArray& signature, const QString& /*algorithm*/) {
+                                const QByteArray& data, const QByteArray& signature) {
     QMutexLocker locker(&mutex_);
 
     // 需要导出公钥来验签
@@ -1845,246 +2175,103 @@ Result<QByteArray> SkfPlugin::generateRandom(const QString& devName, int count) 
 
 //=== 证书解析辅助方法 ===
 
+/**
+ * @brief 将 X509_NAME 转为可读的 DN 字符串
+ * @param name X509_NAME 指针
+ * @return DN 字符串，格式如 "CN=xxx, O=yyy, C=zzz"
+ */
+static QString x509NameToString(X509_NAME* name) {
+    if (!name) return {};
+    BIO* bio = BIO_new(BIO_s_mem());
+    if (!bio) return {};
+    // XN_FLAG_SEP_CPLUS_SPC: 用 ", " 分隔; XN_FLAG_DN_REV: 不反转顺序
+    X509_NAME_print_ex(bio, name, 0, XN_FLAG_SEP_CPLUS_SPC & ~XN_FLAG_DN_REV);
+    char* buf = nullptr;
+    long len = BIO_get_mem_data(bio, &buf);
+    QString result = QString::fromUtf8(buf, static_cast<int>(len));
+    BIO_free(bio);
+    return result;
+}
+
+/**
+ * @brief 将 ASN1_TIME 转为 QDateTime
+ * @param asn1Time ASN1_TIME 指针
+ * @return QDateTime（UTC）
+ */
+static QDateTime asn1TimeToQDateTime(const ASN1_TIME* asn1Time) {
+    if (!asn1Time) return {};
+    struct tm t;
+    std::memset(&t, 0, sizeof(t));
+    if (ASN1_TIME_to_tm(asn1Time, &t) != 1) return {};
+    // mktime 期望本地时间，这里用 timegm/mkgmtime 处理 UTC
+    QDate date(t.tm_year + 1900, t.tm_mon + 1, t.tm_mday);
+    QTime time(t.tm_hour, t.tm_min, t.tm_sec);
+    return QDateTime(date, time, QTimeZone::utc());
+}
+
 Result<SkfPlugin::ParsedCertInfo> SkfPlugin::parseDerCertificate(const QByteArray& certData) const {
+    // 使用 OpenSSL d2i_X509 解析 DER 格式证书
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(certData.constData());
+    X509* x509 = d2i_X509(nullptr, &p, certData.size());
+    if (!x509) {
+        qWarning() << "[parseDerCertificate] d2i_X509 failed:" << ERR_error_string(ERR_get_error(), nullptr);
+        return Result<ParsedCertInfo>::err(
+            Error(Error::InvalidParam, "Failed to parse X.509 certificate", "parseDerCertificate"));
+    }
+
     ParsedCertInfo info;
-    
-    // ASN.1 DER 解析辅助 lambda
-    // 读取 ASN.1 长度
-    auto readLength = [](const unsigned char* data, int& pos, int maxLen) -> int {
-        if (pos >= maxLen) return -1;
-        unsigned char b = data[pos++];
-        if (b < 0x80) {
-            return b;
-        }
-        int numBytes = b & 0x7F;
-        if (numBytes > 4 || pos + numBytes > maxLen) return -1;
-        int length = 0;
-        for (int i = 0; i < numBytes; ++i) {
-            length = (length << 8) | data[pos++];
-        }
-        return length;
-    };
-    
-    // 跳过 ASN.1 标签和长度
-    auto skipTagAndLength = [&readLength](const unsigned char* data, int& pos, int maxLen) -> int {
-        if (pos >= maxLen) return -1;
-        pos++;  // 跳过标签
-        return readLength(data, pos, maxLen);
-    };
-    
-    // 读取 OID
-    auto readOid = [&readLength](const unsigned char* data, int& pos, int maxLen) -> QByteArray {
-        if (pos >= maxLen || data[pos] != 0x06) return {};
-        pos++;
-        int len = readLength(data, pos, maxLen);
-        if (len <= 0 || pos + len > maxLen) return {};
-        QByteArray oid(reinterpret_cast<const char*>(data + pos), len);
-        pos += len;
-        return oid;
-    };
-    
-    // 读取字符串值
-    auto readString = [&readLength](const unsigned char* data, int& pos, int maxLen) -> QString {
-        if (pos >= maxLen) return {};
-        unsigned char tag = data[pos++];
-        // 支持多种字符串类型: UTF8String(0x0C), PrintableString(0x13), IA5String(0x16), BMPString(0x1E)
-        if (tag != 0x0C && tag != 0x13 && tag != 0x16 && tag != 0x1E) {
-            pos--;
-            return {};
-        }
-        int len = readLength(data, pos, maxLen);
-        if (len <= 0 || pos + len > maxLen) return {};
-        QString result;
-        if (tag == 0x1E) {  // BMPString (UTF-16BE)
-            result = QString::fromUtf16(reinterpret_cast<const char16_t*>(data + pos), len / 2);
-        } else {
-            result = QString::fromUtf8(reinterpret_cast<const char*>(data + pos), len);
-        }
-        pos += len;
-        return result;
-    };
-    
-    const unsigned char* data = reinterpret_cast<const unsigned char*>(certData.constData());
-    int maxLen = certData.size();
-    int pos = 0;
-    
-    // Certificate ::= SEQUENCE
-    if (pos >= maxLen || data[pos] != 0x30) {
-        return Result<ParsedCertInfo>::err(
-            Error(Error::InvalidParam, "Invalid certificate: not a SEQUENCE", "parseDerCertificate"));
-    }
-    pos++;
-    int certLen = readLength(data, pos, maxLen);
-    if (certLen <= 0) {
-        return Result<ParsedCertInfo>::err(
-            Error(Error::InvalidParam, "Invalid certificate length", "parseDerCertificate"));
-    }
-    
-    // TBSCertificate ::= SEQUENCE
-    if (pos >= maxLen || data[pos] != 0x30) {
-        return Result<ParsedCertInfo>::err(
-            Error(Error::InvalidParam, "Invalid TBSCertificate", "parseDerCertificate"));
-    }
-    pos++;
-    int tbsLen = readLength(data, pos, maxLen);
-    if (tbsLen <= 0) {
-        return Result<ParsedCertInfo>::err(
-            Error(Error::InvalidParam, "Invalid TBSCertificate length", "parseDerCertificate"));
-    }
-    int tbsEnd = pos + tbsLen;
-    
-    // version [0] EXPLICIT (可选)
-    if (pos < tbsEnd && data[pos] == 0xA0) {
-        pos++;
-        int vLen = readLength(data, pos, maxLen);
-        pos += vLen;  // 跳过版本
-    }
-    
-    // serialNumber INTEGER
-    if (pos < tbsEnd && data[pos] == 0x02) {
-        pos++;
-        int snLen = readLength(data, pos, maxLen);
-        if (snLen > 0 && pos + snLen <= maxLen) {
-            QByteArray snBytes(reinterpret_cast<const char*>(data + pos), snLen);
-            info.serialNumber = QString::fromLatin1(snBytes.toHex());
-            pos += snLen;
+
+    // 序列号
+    const ASN1_INTEGER* sn = X509_get0_serialNumber(x509);
+    if (sn) {
+        BIGNUM* bnSn = ASN1_INTEGER_to_BN(sn, nullptr);
+        if (bnSn) {
+            char* hex = BN_bn2hex(bnSn);
+            if (hex) {
+                info.serialNumber = QString::fromLatin1(hex).toLower();
+                OPENSSL_free(hex);
+            }
+            BN_free(bnSn);
         }
     }
-    
-    // signature AlgorithmIdentifier - 跳过
-    if (pos < tbsEnd && data[pos] == 0x30) {
-        int algLen = skipTagAndLength(data, pos, maxLen);
-        if (algLen > 0) pos += algLen;
-    }
-    
-    // issuer Name
-    if (pos < tbsEnd && data[pos] == 0x30) {
-        pos++;
-        int issuerLen = readLength(data, pos, maxLen);
-        if (issuerLen > 0) {
-            int issuerEnd = pos + issuerLen;
-            QStringList issuerParts;
-            while (pos < issuerEnd) {
-                if (data[pos] == 0x31) {  // SET
-                    pos++;
-                    int setLen = readLength(data, pos, maxLen);
-                    int setEnd = pos + setLen;
-                    while (pos < setEnd && data[pos] == 0x30) {  // SEQUENCE
-                        pos++;
-                        int seqLen = readLength(data, pos, maxLen);
-                        int seqEnd = pos + seqLen;
-                        QByteArray oid = readOid(data, pos, seqEnd);
-                        QString value = readString(data, pos, seqEnd);
-                        if (!value.isEmpty()) {
-                            // 常见 OID 映射
-                            QString key;
-                            if (oid == QByteArray::fromHex("550403")) key = "CN";
-                            else if (oid == QByteArray::fromHex("55040a")) key = "O";
-                            else if (oid == QByteArray::fromHex("55040b")) key = "OU";
-                            else if (oid == QByteArray::fromHex("550406")) key = "C";
-                            else if (oid == QByteArray::fromHex("550408")) key = "ST";
-                            else if (oid == QByteArray::fromHex("550407")) key = "L";
-                            else key = QString::fromLatin1(oid.toHex());
-                            issuerParts.append(key + "=" + value);
-                        }
-                        pos = seqEnd;
+
+    // 颁发者 DN
+    info.issuerDn = x509NameToString(X509_get_issuer_name(x509));
+
+    // 主题 DN 和 CN
+    X509_NAME* subject = X509_get_subject_name(x509);
+    info.subjectDn = x509NameToString(subject);
+    if (subject) {
+        int cnIdx = X509_NAME_get_index_by_NID(subject, NID_commonName, -1);
+        if (cnIdx >= 0) {
+            X509_NAME_ENTRY* entry = X509_NAME_get_entry(subject, cnIdx);
+            if (entry) {
+                ASN1_STRING* cnAsn1 = X509_NAME_ENTRY_get_data(entry);
+                if (cnAsn1) {
+                    unsigned char* utf8 = nullptr;
+                    int utf8Len = ASN1_STRING_to_UTF8(&utf8, cnAsn1);
+                    if (utf8Len > 0 && utf8) {
+                        info.commonName = QString::fromUtf8(reinterpret_cast<const char*>(utf8), utf8Len);
+                        OPENSSL_free(utf8);
                     }
-                    pos = setEnd;
-                } else {
-                    break;
                 }
             }
-            info.issuerDn = issuerParts.join(", ");
-            pos = issuerEnd;
         }
     }
-    
-    // validity Validity
-    if (pos < tbsEnd && data[pos] == 0x30) {
-        pos++;
-        int valLen = readLength(data, pos, maxLen);
-        if (valLen > 0) {
-            int valEnd = pos + valLen;
-            // notBefore
-            if (pos < valEnd && (data[pos] == 0x17 || data[pos] == 0x18)) {  // UTCTime or GeneralizedTime
-                bool isGeneralized = (data[pos] == 0x18);
-                pos++;
-                int timeLen = readLength(data, pos, maxLen);
-                if (timeLen > 0 && pos + timeLen <= maxLen) {
-                    QString timeStr = QString::fromLatin1(reinterpret_cast<const char*>(data + pos), timeLen);
-                    if (isGeneralized) {
-                        info.notBefore = QDateTime::fromString(timeStr.left(14), "yyyyMMddHHmmss");
-                    } else {
-                        int year = timeStr.left(2).toInt();
-                        year += (year >= 50) ? 1900 : 2000;
-                        info.notBefore = QDateTime::fromString(QString::number(year) + timeStr.mid(2, 10), "yyyyMMddHHmmss");
-                    }
-                    pos += timeLen;
-                }
-            }
-            // notAfter
-            if (pos < valEnd && (data[pos] == 0x17 || data[pos] == 0x18)) {
-                bool isGeneralized = (data[pos] == 0x18);
-                pos++;
-                int timeLen = readLength(data, pos, maxLen);
-                if (timeLen > 0 && pos + timeLen <= maxLen) {
-                    QString timeStr = QString::fromLatin1(reinterpret_cast<const char*>(data + pos), timeLen);
-                    if (isGeneralized) {
-                        info.notAfter = QDateTime::fromString(timeStr.left(14), "yyyyMMddHHmmss");
-                    } else {
-                        int year = timeStr.left(2).toInt();
-                        year += (year >= 50) ? 1900 : 2000;
-                        info.notAfter = QDateTime::fromString(QString::number(year) + timeStr.mid(2, 10), "yyyyMMddHHmmss");
-                    }
-                    pos += timeLen;
-                }
-            }
-            pos = valEnd;
-        }
-    }
-    
-    // subject Name
-    if (pos < tbsEnd && data[pos] == 0x30) {
-        pos++;
-        int subjectLen = readLength(data, pos, maxLen);
-        if (subjectLen > 0) {
-            int subjectEnd = pos + subjectLen;
-            QStringList subjectParts;
-            while (pos < subjectEnd) {
-                if (data[pos] == 0x31) {  // SET
-                    pos++;
-                    int setLen = readLength(data, pos, maxLen);
-                    int setEnd = pos + setLen;
-                    while (pos < setEnd && data[pos] == 0x30) {  // SEQUENCE
-                        pos++;
-                        int seqLen = readLength(data, pos, maxLen);
-                        int seqEnd = pos + seqLen;
-                        QByteArray oid = readOid(data, pos, seqEnd);
-                        QString value = readString(data, pos, seqEnd);
-                        if (!value.isEmpty()) {
-                            QString key;
-                            if (oid == QByteArray::fromHex("550403")) {
-                                key = "CN";
-                                info.commonName = value;  // 提取 CN
-                            } else if (oid == QByteArray::fromHex("55040a")) key = "O";
-                            else if (oid == QByteArray::fromHex("55040b")) key = "OU";
-                            else if (oid == QByteArray::fromHex("550406")) key = "C";
-                            else if (oid == QByteArray::fromHex("550408")) key = "ST";
-                            else if (oid == QByteArray::fromHex("550407")) key = "L";
-                            else key = QString::fromLatin1(oid.toHex());
-                            subjectParts.append(key + "=" + value);
-                        }
-                        pos = seqEnd;
-                    }
-                    pos = setEnd;
-                } else {
-                    break;
-                }
-            }
-            info.subjectDn = subjectParts.join(", ");
-        }
-    }
-    
+
+    // 有效期
+    info.notBefore = asn1TimeToQDateTime(X509_get0_notBefore(x509));
+    info.notAfter = asn1TimeToQDateTime(X509_get0_notAfter(x509));
+
+    X509_free(x509);
+
+    qDebug() << "[parseDerCertificate] subject:" << info.subjectDn
+             << "CN:" << info.commonName
+             << "issuer:" << info.issuerDn
+             << "serial:" << info.serialNumber
+             << "notBefore:" << info.notBefore.toString(Qt::ISODate)
+             << "notAfter:" << info.notAfter.toString(Qt::ISODate);
+
     return Result<ParsedCertInfo>::ok(info);
 }
 

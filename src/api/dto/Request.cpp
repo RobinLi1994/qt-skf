@@ -135,13 +135,12 @@ Result<ImportCertRequest> ImportCertRequest::fromJson(const QJsonObject& json) {
     req.serialNumber = json["serialNumber"].toString();
     req.appName = json["appName"].toString();
     req.containerName = json["containerName"].toString();
-    req.cert = json["cert"].toString();
-    if (json.contains("certChain")) {
-        const auto arr = json["certChain"].toArray();
-        for (const auto& item : arr) {
-            req.certChain.append(item.toString());
-        }
-    }
+    req.sigCert = json["sigCert"].toString();
+    req.encCert = json["encCert"].toString();
+    req.encPrivate = json["encPrivate"].toString();
+    req.label = json["label"].toString();
+    req.keyAlgorithm = json["keyAlgorithm"].toString();
+    req.nonGM = json["nonGM"].toBool(false);
     return Result<ImportCertRequest>::ok(std::move(req));
 }
 
@@ -152,7 +151,13 @@ Result<void> ImportCertRequest::validate() const {
     if (r.isErr()) return r;
     r = requireNonEmpty(containerName, "containerName", "ImportCertRequest::validate");
     if (r.isErr()) return r;
-    return requireNonEmpty(cert, "cert", "ImportCertRequest::validate");
+    // sigCert、encCert、encPrivate 至少提供一个
+    if (sigCert.isEmpty() && encCert.isEmpty() && encPrivate.isEmpty()) {
+        return Result<void>::err(
+            Error(Error::InvalidParam, "at least one of sigCert, encCert, encPrivate must be provided",
+                  "ImportCertRequest::validate"));
+    }
+    return Result<void>::ok();
 }
 
 // ==============================================================================

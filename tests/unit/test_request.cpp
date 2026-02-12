@@ -33,7 +33,7 @@ private slots:
 
     // ImportCertRequest 测试
     void testImportCertRequestFromJson();
-    void testImportCertRequestFromJsonWithCertChain();
+    void testImportCertRequestFromJsonWithEncCert();
     void testImportCertRequestValidate();
 
     // ExportCertRequest 测试
@@ -223,35 +223,32 @@ void TestRequest::testImportCertRequestFromJson() {
     json["serialNumber"] = "SN12345";
     json["appName"] = "TAGM";
     json["containerName"] = "TrustAsia";
-    json["cert"] = "-----BEGIN CERTIFICATE-----\ndata\n-----END CERTIFICATE-----";
+    json["sigCert"] = "-----BEGIN CERTIFICATE-----\ndata\n-----END CERTIFICATE-----";
 
     auto result = ImportCertRequest::fromJson(json);
     QVERIFY(result.isOk());
 
     ImportCertRequest req = result.value();
     QCOMPARE(req.serialNumber, QString("SN12345"));
-    QVERIFY(req.cert.contains("BEGIN CERTIFICATE"));
-    QVERIFY(req.certChain.isEmpty());
+    QVERIFY(req.sigCert.contains("BEGIN CERTIFICATE"));
+    QVERIFY(req.encCert.isEmpty());
 }
 
-void TestRequest::testImportCertRequestFromJsonWithCertChain() {
+void TestRequest::testImportCertRequestFromJsonWithEncCert() {
     QJsonObject json;
     json["serialNumber"] = "SN12345";
     json["appName"] = "TAGM";
     json["containerName"] = "TrustAsia";
-    json["cert"] = "-----BEGIN CERTIFICATE-----\ndata\n-----END CERTIFICATE-----";
-
-    QJsonArray chain;
-    chain.append("-----BEGIN CERTIFICATE-----\nca1\n-----END CERTIFICATE-----");
-    chain.append("-----BEGIN CERTIFICATE-----\nca2\n-----END CERTIFICATE-----");
-    json["certChain"] = chain;
+    json["sigCert"] = "-----BEGIN CERTIFICATE-----\ndata\n-----END CERTIFICATE-----";
+    json["encCert"] = "-----BEGIN CERTIFICATE-----\nenc_data\n-----END CERTIFICATE-----";
+    json["nonGM"] = false;
 
     auto result = ImportCertRequest::fromJson(json);
     QVERIFY(result.isOk());
 
     ImportCertRequest req = result.value();
-    QCOMPARE(req.certChain.size(), 2);
-    QVERIFY(req.certChain[0].contains("ca1"));
+    QVERIFY(req.encCert.contains("enc_data"));
+    QCOMPARE(req.nonGM, false);
 }
 
 void TestRequest::testImportCertRequestValidate() {
@@ -259,10 +256,18 @@ void TestRequest::testImportCertRequestValidate() {
     req.serialNumber = "SN12345";
     req.appName = "TAGM";
     req.containerName = "TrustAsia";
-    req.cert = "-----BEGIN CERTIFICATE-----\ndata\n-----END CERTIFICATE-----";
+    req.sigCert = "-----BEGIN CERTIFICATE-----\ndata\n-----END CERTIFICATE-----";
 
     auto result = req.validate();
     QVERIFY(result.isOk());
+
+    // 三个字段都为空时应返回错误
+    ImportCertRequest emptyReq;
+    emptyReq.serialNumber = "SN12345";
+    emptyReq.appName = "TAGM";
+    emptyReq.containerName = "TrustAsia";
+    auto emptyResult = emptyReq.validate();
+    QVERIFY(emptyResult.isErr());
 }
 
 // ==============================================================================

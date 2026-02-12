@@ -46,6 +46,17 @@ Result<void> CertService::importCert(const QString& devName, const QString& appN
     return plugin->importCert(devName, appName, containerName, certData, isSignCert);
 }
 
+Result<void> CertService::importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
+                                         const QByteArray& sigCert, const QByteArray& encCert,
+                                         const QByteArray& encPrivate, bool nonGM) {
+    auto* plugin = PluginManager::instance().activePlugin();
+    if (!plugin) {
+        return Result<void>::err(
+            Error(Error::NoActiveModule, "No active plugin", "CertService::importKeyCert"));
+    }
+    return plugin->importKeyCert(devName, appName, containerName, sigCert, encCert, encPrivate, nonGM);
+}
+
 Result<QByteArray> CertService::exportCert(const QString& devName, const QString& appName,
                                             const QString& containerName, bool isSignCert) {
     auto* plugin = PluginManager::instance().activePlugin();
@@ -67,23 +78,23 @@ Result<CertInfo> CertService::getCertInfo(const QString& devName, const QString&
 }
 
 Result<QByteArray> CertService::sign(const QString& devName, const QString& appName, const QString& containerName,
-                                      const QByteArray& data, const QString& algorithm) {
+                                      const QByteArray& data) {
     auto* plugin = PluginManager::instance().activePlugin();
     if (!plugin) {
         return Result<QByteArray>::err(
             Error(Error::NoActiveModule, "No active plugin", "CertService::sign"));
     }
-    return plugin->sign(devName, appName, containerName, data, algorithm);
+    return plugin->sign(devName, appName, containerName, data);
 }
 
 Result<bool> CertService::verify(const QString& devName, const QString& appName, const QString& containerName,
-                                  const QByteArray& data, const QByteArray& signature, const QString& algorithm) {
+                                  const QByteArray& data, const QByteArray& signature) {
     auto* plugin = PluginManager::instance().activePlugin();
     if (!plugin) {
         return Result<bool>::err(
             Error(Error::NoActiveModule, "No active plugin", "CertService::verify"));
     }
-    return plugin->verify(devName, appName, containerName, data, signature, algorithm);
+    return plugin->verify(devName, appName, containerName, data, signature);
 }
 
 }  // namespace wekey

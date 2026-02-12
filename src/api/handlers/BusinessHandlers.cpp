@@ -291,11 +291,102 @@ HttpResponse BusinessHandlers::handleImportCert(const HttpRequest& request) {
         return resp;
     }
 
-    auto result = CertService::instance().importCert(
+    qDebug() << "[handleImportCert] serialNumber:" << req.serialNumber
+             << "appName:" << req.appName << "containerName:" << req.containerName
+             << "nonGM:" << req.nonGM
+             << "sigCert empty:" << req.sigCert.isEmpty()
+             << "encCert empty:" << req.encCert.isEmpty()
+             << "encPrivate empty:" << req.encPrivate.isEmpty();
+
+    // 解析证书和私钥数据（PEM/Base64 → 二进制）
+    QByteArray sigCertBytes;
+    QByteArray encCertBytes;
+    QByteArray encPrivateBytes;
+
+    // 解析签名证书（支持 PEM 和 Base64 DER）
+    if (!req.sigCert.isEmpty()) {
+        QString trimmed = req.sigCert.trimmed();
+        if (trimmed.startsWith("-----BEGIN")) {
+            // PEM 格式：提取 Base64 内容并解码
+            QStringList lines = trimmed.split('\n');
+            QString base64Content;
+            for (const auto& line : lines) {
+                QString l = line.trimmed();
+                if (!l.startsWith("-----")) {
+                    base64Content += l;
+                }
+            }
+            sigCertBytes = QByteArray::fromBase64(base64Content.toLatin1());
+        } else {
+            // 纯 Base64 DER 编码
+            sigCertBytes = QByteArray::fromBase64(trimmed.toLatin1());
+        }
+        if (sigCertBytes.isEmpty()) {
+            HttpResponse resp;
+            resp.setSuccess();
+            QJsonObject body;
+            body["code"] = static_cast<int>(Error::InvalidParam);
+            body["message"] = "Failed to decode sigCert";
+            body["data"] = QJsonValue::Null;
+            resp.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
+            return resp;
+        }
+        qDebug() << "[handleImportCert] sigCert decoded, size:" << sigCertBytes.size();
+    }
+
+    // 解析加密证书（同签名证书格式）
+    if (!req.encCert.isEmpty()) {
+        QString trimmed = req.encCert.trimmed();
+        if (trimmed.startsWith("-----BEGIN")) {
+            QStringList lines = trimmed.split('\n');
+            QString base64Content;
+            for (const auto& line : lines) {
+                QString l = line.trimmed();
+                if (!l.startsWith("-----")) {
+                    base64Content += l;
+                }
+            }
+            encCertBytes = QByteArray::fromBase64(base64Content.toLatin1());
+        } else {
+            encCertBytes = QByteArray::fromBase64(trimmed.toLatin1());
+        }
+        if (encCertBytes.isEmpty()) {
+            HttpResponse resp;
+            resp.setSuccess();
+            QJsonObject body;
+            body["code"] = static_cast<int>(Error::InvalidParam);
+            body["message"] = "Failed to decode encCert";
+            body["data"] = QJsonValue::Null;
+            resp.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
+            return resp;
+        }
+        qDebug() << "[handleImportCert] encCert decoded, size:" << encCertBytes.size();
+    }
+
+    // 解析加密私钥（Base64 编码的原始二进制数据）
+    if (!req.encPrivate.isEmpty()) {
+        encPrivateBytes = QByteArray::fromBase64(req.encPrivate.trimmed().toLatin1());
+        if (encPrivateBytes.isEmpty()) {
+            HttpResponse resp;
+            resp.setSuccess();
+            QJsonObject body;
+            body["code"] = static_cast<int>(Error::InvalidParam);
+            body["message"] = "Failed to decode encPrivate";
+            body["data"] = QJsonValue::Null;
+            resp.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
+            return resp;
+        }
+        qDebug() << "[handleImportCert] encPrivate decoded, size:" << encPrivateBytes.size();
+    }
+
+    // 统一调用 importKeyCert：在单个设备/容器会话中完成所有导入
+    // 插件内部会检测容器密钥类型决定 RSA/SM2 私钥导入方式
+    auto result = CertService::instance().importKeyCert(
         req.serialNumber, req.appName, req.containerName,
-        req.cert.toUtf8(), true);
+        sigCertBytes, encCertBytes, encPrivateBytes, req.nonGM);
 
     HttpResponse resp;
+    resp.setSuccess();
     QJsonObject body;
     if (result.isErr()) {
         body["code"] = static_cast<int>(result.error().code());
@@ -306,7 +397,6 @@ HttpResponse BusinessHandlers::handleImportCert(const HttpRequest& request) {
         body["message"] = "success";
         body["data"] = QJsonValue::Null;
     }
-    resp.setSuccess();
     resp.body = QString::fromUtf8(QJsonDocument(body).toJson(QJsonDocument::Compact));
     return resp;
 }
@@ -428,7 +518,7 @@ HttpResponse BusinessHandlers::handleSign(const HttpRequest& request) {
     auto data = req.data.toUtf8();
     // 签名算法由插件根据容器密钥类型自动选择（SM2→SM3, RSA→SHA256）
     auto result = CertService::instance().sign(
-        req.serialNumber, req.appName, req.containerName, data, "");
+        req.serialNumber, req.appName, req.containerName, data);
 
     HttpResponse resp;
     QJsonObject body;

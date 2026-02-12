@@ -68,15 +68,21 @@ struct CsrRequest {
 };
 
 /**
- * @brief 导入证书请求
+ * @brief 导入证书及密钥请求
  * POST /api/v1/import-cert
+ *
+ * 对应 Go 的 onImportKeyCert 接口，支持导入签名证书、加密证书、加密私钥
  */
 struct ImportCertRequest {
     QString serialNumber;
     QString appName;
     QString containerName;
-    QString cert;                // PEM 格式证书
-    QList<QString> certChain;    // 可选的证书链
+    QString sigCert;             // 签名证书（PEM/Base64）
+    QString encCert;             // 加密证书（PEM/Base64）
+    QString encPrivate;          // 加密私钥（Base64 编码的原始数据）
+    QString label;               // 设备标签（可选）
+    QString keyAlgorithm;        // 密钥算法（可选）
+    bool nonGM = false;          // 是否非国密（影响私钥导入方式）
 
     static Result<ImportCertRequest> fromJson(const QJsonObject& json);
     Result<void> validate() const;

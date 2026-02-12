@@ -209,6 +209,25 @@ public:
                                     const QByteArray& certData, bool isSignCert) = 0;
 
     /**
+     * @brief 统一导入证书和密钥（对应 Go 的 ImportCert）
+     *
+     * 在单个设备/容器会话中完成签名证书、加密证书、加密私钥的导入。
+     * 会自动检测容器密钥类型来决定私钥导入方式（RSA/SM2）。
+     *
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param sigCert 签名证书 DER 数据（可为空）
+     * @param encCert 加密证书 DER 数据（可为空）
+     * @param encPrivate 加密私钥数据（可为空）
+     * @param nonGM 是否非国密（会与容器类型取或）
+     * @return 操作结果
+     */
+    virtual Result<void> importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
+                                       const QByteArray& sigCert, const QByteArray& encCert,
+                                       const QByteArray& encPrivate, bool nonGM) = 0;
+
+    /**
      * @brief 导出证书
      * @param devName 设备名称
      * @param appName 应用名称
@@ -242,7 +261,7 @@ public:
      * @return 签名值
      */
     virtual Result<QByteArray> sign(const QString& devName, const QString& appName, const QString& containerName,
-                                    const QByteArray& data, const QString& algorithm) = 0;
+                                    const QByteArray& data) = 0;
 
     /**
      * @brief 验证签名
@@ -255,7 +274,7 @@ public:
      * @return 验证结果
      */
     virtual Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
-                                const QByteArray& data, const QByteArray& signature, const QString& algorithm) = 0;
+                                const QByteArray& data, const QByteArray& signature) = 0;
 
     //=== 文件操作 ===
 
