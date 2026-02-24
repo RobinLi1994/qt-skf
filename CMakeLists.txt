@@ -50,6 +50,9 @@ endif()
 # ==============================================================================
 # Qt 依赖查找
 # ==============================================================================
+# 消除 Qt 私有模块警告（ElaWidgetTools 依赖 WidgetsPrivate）
+set(QT_NO_PRIVATE_MODULE_WARNING ON CACHE BOOL "Suppress Qt private module ABI warning")
+
 find_package(Qt6 REQUIRED COMPONENTS
     Core
     Widgets
@@ -79,6 +82,11 @@ message(STATUS "OpenSSL version: ${OPENSSL_VERSION}")
 # - 原因: 确保构建可重复性，避免上游破坏性变更
 # - 更新方式: 定期检查上游更新，测试后更新此 commit hash
 include(FetchContent)
+
+# 临时保持使用 FetchContent_Populate（而非 MakeAvailable）
+# 原因：需要跳过 ElaWidgetTools 顶层 CMakeLists.txt 的 Qt 版本检查和 Example 编译
+cmake_policy(SET CMP0169 OLD)
+
 FetchContent_Declare(
     ElaWidgetTools
     GIT_REPOSITORY https://github.com/Liniyous/ElaWidgetTools.git
