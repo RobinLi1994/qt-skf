@@ -255,20 +255,49 @@ void ContainerPage::onCreateContainer() {
 
     auto* dialog = new QDialog(this);
     dialog->setWindowTitle("创建容器");
-    dialog->setMinimumWidth(300);
-    auto* dlgLayout = new QVBoxLayout(dialog);
+    dialog->resize(420, 0);
+    UiHelper::styleDialog(dialog);
+
+    auto* mainLayout = new QVBoxLayout(dialog);
+    mainLayout->setContentsMargins(24, 24, 24, 24);
+    mainLayout->setSpacing(4);
+
+    // ---- 容器名称（必填）----
+    auto* nameLabel = new QLabel(dialog);
+    nameLabel->setTextFormat(Qt::RichText);
+    nameLabel->setText(
+        "<span style='color:#ff4d4f; font-size:14px;'>* </span>"
+        "<span style='color:#000000; font-size:14px;'>容器名称</span>");
+    mainLayout->addWidget(nameLabel);
+
     auto* nameEdit = new ElaLineEdit(dialog);
+    UiHelper::styleLineEdit(nameEdit);
     nameEdit->setPlaceholderText("请输入容器名称");
-    dlgLayout->addWidget(nameEdit);
+    mainLayout->addWidget(nameEdit);
+    mainLayout->addSpacing(16);
+
+    // ---- 分隔线 ----
+    mainLayout->addWidget(UiHelper::createDivider(dialog));
+
+    // ---- 按钮 ----
     auto* btnLayout = new QHBoxLayout;
     btnLayout->addStretch();
     auto* cancelBtn = new ElaPushButton("取消", dialog);
-    auto* okBtn = new ElaPushButton("确定", dialog);
-    btnLayout->addWidget(cancelBtn);
-    btnLayout->addWidget(okBtn);
-    dlgLayout->addLayout(btnLayout);
-    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    UiHelper::styleDefaultButton(cancelBtn);
     connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
+    btnLayout->addWidget(cancelBtn);
+
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    UiHelper::stylePrimaryButton(okBtn);
+    okBtn->setEnabled(false);
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    btnLayout->addWidget(okBtn);
+    mainLayout->addLayout(btnLayout);
+
+    // 输入内容变化时启用/禁用确定按钮
+    connect(nameEdit, &ElaLineEdit::textChanged, dialog, [okBtn](const QString& text) {
+        okBtn->setEnabled(!text.trimmed().isEmpty());
+    });
 
     if (dialog->exec() != QDialog::Accepted || nameEdit->text().isEmpty()) {
         dialog->deleteLater();
@@ -288,9 +317,36 @@ void ContainerPage::onCreateContainer() {
 void ContainerPage::onDeleteContainer(const QString& devName, const QString& appName,
                                        const QString& containerName) {
     auto* confirmDialog = new ElaContentDialog(this);
+    confirmDialog->setWindowTitle("删除确认");
+    confirmDialog->setMinimumWidth(500);
     confirmDialog->setLeftButtonText("取消");
+    confirmDialog->setRightButtonText("确定");
+
+    // 隐藏中间按钮
     confirmDialog->setMiddleButtonText("");
-    confirmDialog->setRightButtonText("删除");
+    auto buttons = confirmDialog->findChildren<ElaPushButton*>();
+    if (buttons.size() >= 2) {
+        buttons[1]->setVisible(false);
+    }
+
+    // 创建中心内容：图标 + 提示文字
+    auto* centralWidget = new QWidget(confirmDialog);
+    auto* layout = new QHBoxLayout(centralWidget);
+    layout->setContentsMargins(20, 20, 20, 20);
+    layout->setSpacing(16);
+
+    // 警告图标
+    auto* iconLabel = new QLabel("⚠️", centralWidget);
+    iconLabel->setStyleSheet("font-size: 24px;");
+    layout->addWidget(iconLabel);
+
+    // 提示文字
+    auto* textLabel = new QLabel(QString("确定要删除容器 %1 吗？").arg(containerName), centralWidget);
+    textLabel->setStyleSheet("font-size: 14px; color: #000000;");
+    textLabel->setWordWrap(true);
+    layout->addWidget(textLabel, 1);
+
+    confirmDialog->setCentralWidget(centralWidget);
 
     connect(confirmDialog, &ElaContentDialog::rightButtonClicked, this,
             [this, devName, appName, containerName]() {

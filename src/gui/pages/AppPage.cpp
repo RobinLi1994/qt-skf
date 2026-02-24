@@ -5,6 +5,7 @@
 
 #include "AppPage.h"
 
+#include <QButtonGroup>
 #include <QDialog>
 #include <QFormLayout>
 #include <QHBoxLayout>
@@ -295,39 +296,91 @@ void AppPage::onLogout(const QString& devName, const QString& appName) {
 
 void AppPage::onChangePin(const QString& devName, const QString& appName) {
     auto* dialog = new QDialog(this);
-    dialog->setWindowTitle("修改 PIN");
-    dialog->setMinimumWidth(350);
+    dialog->setWindowTitle(QString("编辑应用 %1 的PIN码").arg(appName));
+    dialog->resize(420, 0);
+    UiHelper::styleDialog(dialog);
 
     auto* mainLayout = new QVBoxLayout(dialog);
-    auto* formLayout = new QFormLayout;
+    mainLayout->setContentsMargins(24, 24, 24, 24);
+    mainLayout->setSpacing(4);
 
-    auto* userRadio = new ElaRadioButton("用户", dialog);
-    auto* adminRadio = new ElaRadioButton("管理员", dialog);
-    userRadio->setChecked(true);
+    // ---- 角色选择（必填）----
+    auto* roleLabel = new QLabel(dialog);
+    roleLabel->setTextFormat(Qt::RichText);
+    roleLabel->setText(
+        "<span style='color:#ff4d4f; font-size:14px;'>* </span>"
+        "<span style='color:#000000; font-size:14px;'>角色</span>");
+    mainLayout->addWidget(roleLabel);
+
     auto* roleLayout = new QHBoxLayout;
-    roleLayout->addWidget(userRadio);
+    roleLayout->setContentsMargins(0, 0, 0, 0);
+    roleLayout->setSpacing(16);
+    auto* adminRadio = new ElaRadioButton("管理员", dialog);
+    auto* userRadio = new ElaRadioButton("用户", dialog);
+    auto* roleGroup = new QButtonGroup(dialog);
+    roleGroup->addButton(adminRadio);
+    roleGroup->addButton(userRadio);
+    userRadio->setChecked(true);
     roleLayout->addWidget(adminRadio);
-    formLayout->addRow("角色:", roleLayout);
+    roleLayout->addWidget(userRadio);
+    roleLayout->addStretch();
+    mainLayout->addLayout(roleLayout);
+    mainLayout->addSpacing(12);
+
+    // ---- 原PIN码（必填）----
+    auto* oldPinLabel = new QLabel(dialog);
+    oldPinLabel->setTextFormat(Qt::RichText);
+    oldPinLabel->setText(
+        "<span style='color:#ff4d4f; font-size:14px;'>* </span>"
+        "<span style='color:#000000; font-size:14px;'>原PIN码</span>");
+    mainLayout->addWidget(oldPinLabel);
 
     auto* oldPinEdit = new ElaLineEdit(dialog);
+    UiHelper::styleLineEdit(oldPinEdit);
     oldPinEdit->setEchoMode(QLineEdit::Password);
-    formLayout->addRow("旧 PIN:", oldPinEdit);
+    oldPinEdit->setPlaceholderText("请输入原PIN码");
+    mainLayout->addWidget(oldPinEdit);
+    mainLayout->addSpacing(12);
+
+    // ---- 新PIN码（必填）----
+    auto* newPinLabel = new QLabel(dialog);
+    newPinLabel->setTextFormat(Qt::RichText);
+    newPinLabel->setText(
+        "<span style='color:#ff4d4f; font-size:14px;'>* </span>"
+        "<span style='color:#000000; font-size:14px;'>新PIN码</span>");
+    mainLayout->addWidget(newPinLabel);
 
     auto* newPinEdit = new ElaLineEdit(dialog);
+    UiHelper::styleLineEdit(newPinEdit);
     newPinEdit->setEchoMode(QLineEdit::Password);
-    formLayout->addRow("新 PIN:", newPinEdit);
-    mainLayout->addLayout(formLayout);
+    newPinEdit->setPlaceholderText("请输入新PIN码");
+    mainLayout->addWidget(newPinEdit);
+    mainLayout->addSpacing(16);
 
+    // ---- 分隔线 ----
+    mainLayout->addWidget(UiHelper::createDivider(dialog));
+
+    // ---- 按钮 ----
     auto* btnLayout = new QHBoxLayout;
     btnLayout->addStretch();
     auto* cancelBtn = new ElaPushButton("取消", dialog);
-    auto* okBtn = new ElaPushButton("确定", dialog);
+    UiHelper::styleDefaultButton(cancelBtn);
+    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
     btnLayout->addWidget(cancelBtn);
+
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    UiHelper::stylePrimaryButton(okBtn);
+    okBtn->setEnabled(false);
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
     btnLayout->addWidget(okBtn);
     mainLayout->addLayout(btnLayout);
 
-    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
-    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
+    // 输入内容变化时启用/禁用确定按钮
+    auto validateInputs = [okBtn, oldPinEdit, newPinEdit]() {
+        okBtn->setEnabled(!oldPinEdit->text().isEmpty() && !newPinEdit->text().isEmpty());
+    };
+    connect(oldPinEdit, &ElaLineEdit::textChanged, dialog, validateInputs);
+    connect(newPinEdit, &ElaLineEdit::textChanged, dialog, validateInputs);
 
     if (dialog->exec() != QDialog::Accepted) {
         dialog->deleteLater();

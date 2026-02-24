@@ -180,11 +180,11 @@ void DevicePage::refreshTable() {
         });
         actionLayout->addWidget(setLabelLink);
 
-        auto* changeAuthLink = UiHelper::createActionLink(ElaIconType::Key, "修改认证");
+        /*auto* changeAuthLink = UiHelper::createActionLink(ElaIconType::Key, "修改认证");
         connect(changeAuthLink, &QLabel::linkActivated, this, [this, name = dev.deviceName]() {
             onChangeAuth(name);
         });
-        actionLayout->addWidget(changeAuthLink);
+        actionLayout->addWidget(changeAuthLink);*/
 
         actionLayout->addStretch();
         table_->setCellWidget(row, 3, actionWidget);
@@ -210,23 +210,49 @@ void DevicePage::updateDetails(int row) {
 void DevicePage::onSetLabel(const QString& devName) {
     auto* dialog = new QDialog(this);
     dialog->setWindowTitle("设置设备标签");
-    dialog->setMinimumWidth(300);
+    dialog->resize(420, 0);
+    UiHelper::styleDialog(dialog);
 
-    auto* layout = new QVBoxLayout(dialog);
+    auto* mainLayout = new QVBoxLayout(dialog);
+    mainLayout->setContentsMargins(24, 24, 24, 24);
+    mainLayout->setSpacing(4);
+
+    // ---- 设备名称（必填）----
+    auto* nameLabel = new QLabel(dialog);
+    nameLabel->setTextFormat(Qt::RichText);
+    nameLabel->setText(
+        "<span style='color:#ff4d4f; font-size:14px;'>* </span>"
+        "<span style='color:#000000; font-size:14px;'>设备名称</span>");
+    mainLayout->addWidget(nameLabel);
+
     auto* labelEdit = new ElaLineEdit(dialog);
+    UiHelper::styleLineEdit(labelEdit);
     labelEdit->setPlaceholderText("请输入新标签");
-    layout->addWidget(labelEdit);
+    mainLayout->addWidget(labelEdit);
+    mainLayout->addSpacing(16);
 
+    // ---- 分隔线 ----
+    mainLayout->addWidget(UiHelper::createDivider(dialog));
+
+    // ---- 按钮 ----
     auto* btnLayout = new QHBoxLayout;
     btnLayout->addStretch();
     auto* cancelBtn = new ElaPushButton("取消", dialog);
-    auto* okBtn = new ElaPushButton("确定", dialog);
-    btnLayout->addWidget(cancelBtn);
-    btnLayout->addWidget(okBtn);
-    layout->addLayout(btnLayout);
-
-    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    UiHelper::styleDefaultButton(cancelBtn);
     connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
+    btnLayout->addWidget(cancelBtn);
+
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    UiHelper::stylePrimaryButton(okBtn);
+    okBtn->setEnabled(false);
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
+    btnLayout->addWidget(okBtn);
+    mainLayout->addLayout(btnLayout);
+
+    // 输入内容变化时启用/禁用确定按钮
+    connect(labelEdit, &ElaLineEdit::textChanged, dialog, [okBtn](const QString& text) {
+        okBtn->setEnabled(!text.trimmed().isEmpty());
+    });
 
     if (dialog->exec() != QDialog::Accepted || labelEdit->text().isEmpty()) {
         dialog->deleteLater();

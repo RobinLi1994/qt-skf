@@ -21,6 +21,16 @@
 namespace wekey {
 
 /**
+ * @brief 登录凭据信息
+ *
+ * 缓存已登录应用的 PIN 和角色，用于后续操作（如创建容器）时重新验证
+ */
+struct LoginInfo {
+    QString pin;   ///< 登录 PIN 码
+    QString role;  ///< 登录角色（"admin" 或 "user"）
+};
+
+/**
  * @brief 句柄信息结构
  *
  * 跟踪设备、应用、容器的句柄状态
@@ -225,7 +235,7 @@ private:
 
     std::unique_ptr<SkfLibrary> lib_;  ///< SKF 库实例
     QMap<QString, HandleInfo> handles_;  ///< 句柄映射表
-    QSet<QString> loginCache_;  ///< 登录状态缓存，key = "serialNumber/appName"
+    QMap<QString, LoginInfo> loginCache_;  ///< 登录凭据缓存，key = "devName/appName"
     mutable QMutex mutex_;  ///< 线程安全互斥锁
 };
 

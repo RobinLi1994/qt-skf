@@ -405,7 +405,7 @@ Result<QList<DeviceInfo>> SkfPlugin::enumDevices(bool /*login*/) {
 
         // 从独立的登录缓存中检查是否有已登录的应用
         if (!info.serialNumber.isEmpty()) {
-            for (const auto& cacheKey : loginCache_) {
+            for (const auto& cacheKey : loginCache_.keys()) {
                 if (cacheKey.startsWith(info.serialNumber + "/")) {
                     info.isLoggedIn = true;
                     break;
@@ -734,8 +734,11 @@ Result<void> SkfPlugin::openApp(const QString& devName, const QString& appName, 
         return Result<void>::err(Error::fromSkf(ret, "SKF_VerifyPIN"));
     }
 
-    // 写入登录缓存（独立于句柄缓存）
-    loginCache_.insert(devName + "/" + appName);
+    // 写入登录缓存（保存 PIN 和角色，供后续操作验证使用）
+    LoginInfo loginInfo;
+    loginInfo.pin = pin;
+    loginInfo.role = role;
+    loginCache_.insert(devName + "/" + appName, loginInfo);
 
     return Result<void>::ok();
 }
@@ -910,10 +913,41 @@ Result<void> SkfPlugin::createContainer(const QString& devName, const QString& a
                                          const QString& containerName) {
     QMutexLocker locker(&mutex_);
 
+    qDebug() << "[createContainer] 开始创建容器, devName:" << devName
+             << "appName:" << appName << "containerName:" << containerName;
+
+    // 步骤1：检查登录状态（创建容器需要先登录应用验证PIN）
+    QString loginKey = devName + "/" + appName;
+    if (!loginCache_.contains(loginKey)) {
+        qWarning() << "[createContainer] 应用未登录, devName:" << devName << "appName:" << appName;
+        return Result<void>::err(
+            Error(Error::NotLoggedIn, "应用未登录，请先登录应用", "SkfPlugin::createContainer"));
+    }
+
+    // 步骤2：打开应用句柄
     auto appResult = openAppHandle(devName, appName);
     if (appResult.isErr()) {
+        qWarning() << "[createContainer] 打开应用失败:" << appResult.error().message();
         return Result<void>::err(appResult.error());
     }
+
+    // 步骤3：使用缓存的凭据验证 PIN（参考 Go 实现，每次操作前重新验证）
+    const LoginInfo& cached = loginCache_[loginKey];
+    if (!lib_->VerifyPIN) {
+        closeAppHandle(devName, appName);
+        return Result<void>::err(
+            Error(Error::PluginLoadFailed, "SKF_VerifyPIN not available", "SkfPlugin::createContainer"));
+    }
+    skf::ULONG pinType = (cached.role.toLower() == "admin") ? 0 : 1;
+    QByteArray pinBytes = cached.pin.toLocal8Bit();
+    skf::ULONG retryCount = 0;
+    skf::ULONG verifyRet = lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+    if (verifyRet != skf::SAR_OK) {
+        qWarning() << "[createContainer] VerifyPIN 失败, ret:" << QString::number(verifyRet, 16);
+        closeAppHandle(devName, appName);
+        return Result<void>::err(Error::fromSkf(verifyRet, "SKF_VerifyPIN"));
+    }
+    qDebug() << "[createContainer] VerifyPIN 成功, role:" << cached.role;
 
     if (!lib_->CreateContainer) {
         closeAppHandle(devName, appName);
@@ -921,19 +955,24 @@ Result<void> SkfPlugin::createContainer(const QString& devName, const QString& a
             Error(Error::PluginLoadFailed, "SKF_CreateContainer not available", "SkfPlugin::createContainer"));
     }
 
+    // 步骤4：创建容器
     skf::HCONTAINER hContainer = nullptr;
     QByteArray containerBytes = containerName.toLocal8Bit();
     skf::ULONG ret = lib_->CreateContainer(appResult.value(), containerBytes.constData(), &hContainer);
 
+    // 关闭容器句柄（创建后不需要保持打开）
     if (hContainer && lib_->CloseContainer) {
+        qDebug() << "[createContainer] 关闭容器句柄";
         lib_->CloseContainer(hContainer);
     }
     closeAppHandle(devName, appName);
 
     if (ret != skf::SAR_OK) {
+        qWarning() << "[createContainer] SKF_CreateContainer 失败, ret:" << QString::number(ret, 16);
         return Result<void>::err(Error::fromSkf(ret, "SKF_CreateContainer"));
     }
 
+    qDebug() << "[createContainer] 创建容器成功:" << containerName;
     return Result<void>::ok();
 }
 
@@ -941,10 +980,52 @@ Result<void> SkfPlugin::deleteContainer(const QString& devName, const QString& a
                                          const QString& containerName) {
     QMutexLocker locker(&mutex_);
 
+    qDebug() << "[deleteContainer] 开始删除容器, devName:" << devName
+             << "appName:" << appName << "containerName:" << containerName;
+
+    // 步骤1：检查登录状态（删除容器需要先登录应用验证PIN）
+    QString loginKey = devName + "/" + appName;
+    if (!loginCache_.contains(loginKey)) {
+        qWarning() << "[deleteContainer] 应用未登录, devName:" << devName << "appName:" << appName;
+        return Result<void>::err(
+            Error(Error::NotLoggedIn, "应用未登录，请先登录应用", "SkfPlugin::deleteContainer"));
+    }
+
+    // 步骤2：关闭目标容器句柄（如果已打开）
+    QString containerKey = makeKey(devName, appName, containerName);
+    if (handles_.contains(containerKey)) {
+        auto& info = handles_[containerKey];
+        if (info.containerHandle && lib_ && lib_->CloseContainer) {
+            qDebug() << "[deleteContainer] 关闭容器句柄:" << containerKey;
+            lib_->CloseContainer(info.containerHandle);
+        }
+        handles_.remove(containerKey);
+    }
+
+    // 步骤3：打开应用句柄
     auto appResult = openAppHandle(devName, appName);
     if (appResult.isErr()) {
+        qWarning() << "[deleteContainer] 打开应用失败:" << appResult.error().message();
         return Result<void>::err(appResult.error());
     }
+
+    // 步骤4：使用缓存的凭据验证 PIN
+    const LoginInfo& cached = loginCache_[loginKey];
+    if (!lib_->VerifyPIN) {
+        closeAppHandle(devName, appName);
+        return Result<void>::err(
+            Error(Error::PluginLoadFailed, "SKF_VerifyPIN not available", "SkfPlugin::deleteContainer"));
+    }
+    skf::ULONG pinType = (cached.role.toLower() == "admin") ? 0 : 1;
+    QByteArray pinBytes = cached.pin.toLocal8Bit();
+    skf::ULONG retryCount = 0;
+    skf::ULONG verifyRet = lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+    if (verifyRet != skf::SAR_OK) {
+        qWarning() << "[deleteContainer] VerifyPIN 失败, ret:" << QString::number(verifyRet, 16);
+        closeAppHandle(devName, appName);
+        return Result<void>::err(Error::fromSkf(verifyRet, "SKF_VerifyPIN"));
+    }
+    qDebug() << "[deleteContainer] VerifyPIN 成功, role:" << cached.role;
 
     if (!lib_->DeleteContainer) {
         closeAppHandle(devName, appName);
@@ -952,14 +1033,17 @@ Result<void> SkfPlugin::deleteContainer(const QString& devName, const QString& a
             Error(Error::PluginLoadFailed, "SKF_DeleteContainer not available", "SkfPlugin::deleteContainer"));
     }
 
+    // 步骤5：删除容器
     QByteArray containerBytes = containerName.toLocal8Bit();
     skf::ULONG ret = lib_->DeleteContainer(appResult.value(), containerBytes.constData());
     closeAppHandle(devName, appName);
 
     if (ret != skf::SAR_OK) {
+        qWarning() << "[deleteContainer] SKF_DeleteContainer 失败, ret:" << QString::number(ret, 16);
         return Result<void>::err(Error::fromSkf(ret, "SKF_DeleteContainer"));
     }
 
+    qDebug() << "[deleteContainer] 删除容器成功:" << containerName;
     return Result<void>::ok();
 }
 
