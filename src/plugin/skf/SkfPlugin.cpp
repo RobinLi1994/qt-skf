@@ -1812,6 +1812,31 @@ Result<void> SkfPlugin::importKeyCert(const QString& devName, const QString& app
              << "encCert size:" << encCert.size()
              << "encPrivate size:" << encPrivate.size();
 
+    // PIN 验证（ImportECCKeyPair/ImportRSAKeyPair 需要先验证 PIN）
+    QString loginKey = devName + "/" + appName;
+    if (!loginCache_.contains(loginKey)) {
+        qWarning() << "[importKeyCert] 应用未登录, devName:" << devName << "appName:" << appName;
+        return Result<void>::err(
+            Error(Error::NotLoggedIn, "App not logged in, please login first", "SkfPlugin::importKeyCert"));
+    }
+    auto appResult = openAppHandle(devName, appName);
+    if (appResult.isErr()) {
+        qWarning() << "[importKeyCert] 打开应用失败:" << appResult.error().message();
+        return Result<void>::err(appResult.error());
+    }
+    const LoginInfo& cached = loginCache_[loginKey];
+    if (lib_->VerifyPIN) {
+        skf::ULONG pinType = (cached.role.toLower() == "admin") ? 0 : 1;
+        QByteArray pinBytes = cached.pin.toLocal8Bit();
+        skf::ULONG retryCount = 0;
+        skf::ULONG verifyRet = lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+        if (verifyRet != skf::SAR_OK) {
+            qWarning() << "[importKeyCert] VerifyPIN 失败, ret:" << QString::number(verifyRet, 16);
+            return Result<void>::err(Error::fromSkf(verifyRet, "SKF_VerifyPIN"));
+        }
+        qDebug() << "[importKeyCert] VerifyPIN 成功, role:" << cached.role;
+    }
+
     // 打开容器（内部会打开设备和应用）
     auto containerResult = openContainerHandle(devName, appName, containerName);
     if (containerResult.isErr()) {
@@ -1939,10 +1964,10 @@ Result<void> SkfPlugin::importKeyCert(const QString& devName, const QString& app
             skf::ENVELOPEDKEYBLOB* pEvpKey = nullptr;
 
             if (isGmt0016) {
-                // 直接使用 GMT-0016 格式
-                qDebug() << "[importKeyCert] SM2 key: GMT-0016 format detected";
-                pEvpKey = reinterpret_cast<skf::ENVELOPEDKEYBLOB*>(
-                    const_cast<char*>(encPrivate.constData()));
+                // 直接使用 GMT-0016 格式，复制一份可写副本避免 const_cast 问题
+                qDebug() << "[importKeyCert] SM2 key: GMT-0016 format detected, data size:" << encPrivate.size();
+                evpKeyBuf = encPrivate;
+                pEvpKey = reinterpret_cast<skf::ENVELOPEDKEYBLOB*>(evpKeyBuf.data());
             } else {
                 // GMT-0009 ASN.1 → GMT-0016 ENVELOPEDKEYBLOB 转换
                 qDebug() << "[importKeyCert] SM2 key: trying ASN.1 (GMT-0009) decode";
@@ -1957,7 +1982,9 @@ Result<void> SkfPlugin::importKeyCert(const QString& devName, const QString& app
 
             qDebug() << "[importKeyCert] SM2 ENVELOPEDKEYBLOB version:" << pEvpKey->version
                      << "symAlgId:" << pEvpKey->ulSymAlgId
-                     << "bits:" << pEvpKey->ulBits;
+                     << "bits:" << pEvpKey->ulBits
+                     << "pubKey.bitLen:" << pEvpKey->pubKey.bitLen
+                     << "eccCipherBlob.cipherLen:" << pEvpKey->eccCipherBlob.cipherLen;
 
             skf::ULONG ret = lib_->ImportECCKeyPair(hContainer, pEvpKey);
             if (ret != skf::SAR_OK) {
