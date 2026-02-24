@@ -480,7 +480,10 @@ Result<void> SkfPlugin::setDeviceLabel(const QString& devName, const QString& la
 }
 
 Result<int> SkfPlugin::waitForDeviceEvent() {
-    QMutexLocker locker(&mutex_);
+    // 注意：不加 mutex_ 锁！
+    // SKF_WaitForDevEvent 是阻塞调用，会长时间等待设备插拔事件。
+    // 如果持有 mutex_，会导致其他所有 SKF 操作（GUI 和 API）全部阻塞等待。
+    // 此函数只读取 lib_ 指针（初始化后不变），不访问 handles_ 等共享状态，无需加锁。
 
     if (!lib_ || !lib_->WaitForDevEvent) {
         return Result<int>::err(
@@ -496,6 +499,7 @@ Result<int> SkfPlugin::waitForDeviceEvent() {
         return Result<int>::err(Error::fromSkf(ret, "SKF_WaitForDevEvent"));
     }
 
+    qDebug() << "[waitForDeviceEvent] 设备事件:" << event << "devName:" << devName;
     return Result<int>::ok(static_cast<int>(event));
 }
 
