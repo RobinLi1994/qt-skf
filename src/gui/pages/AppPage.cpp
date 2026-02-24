@@ -14,6 +14,7 @@
 
 #include <ElaComboBox.h>
 #include <ElaContentDialog.h>
+#include <ElaIcon.h>
 #include <ElaLineEdit.h>
 #include <ElaMessageBar.h>
 #include <ElaPushButton.h>
@@ -24,6 +25,7 @@
 #include "gui/UiHelper.h"
 #include "core/application/AppService.h"
 #include "core/device/DeviceService.h"
+#include "gui/dialogs/CreateAppDialog.h"
 #include "gui/dialogs/LoginDialog.h"
 #include "gui/dialogs/MessageBox.h"
 #include "plugin/PluginManager.h"
@@ -198,31 +200,15 @@ void AppPage::onCreateApp() {
         return;
     }
 
-    auto* dialog = new QDialog(this);
-    dialog->setWindowTitle("创建应用");
-    dialog->setMinimumWidth(300);
-    auto* dlgLayout = new QVBoxLayout(dialog);
-    auto* nameEdit = new ElaLineEdit(dialog);
-    nameEdit->setPlaceholderText("请输入应用名称");
-    dlgLayout->addWidget(nameEdit);
-    auto* btnLayout = new QHBoxLayout;
-    btnLayout->addStretch();
-    auto* cancelBtn = new ElaPushButton("取消", dialog);
-    auto* okBtn = new ElaPushButton("确定", dialog);
-    btnLayout->addWidget(cancelBtn);
-    btnLayout->addWidget(okBtn);
-    dlgLayout->addLayout(btnLayout);
-    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
-    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
-
-    if (dialog->exec() != QDialog::Accepted || nameEdit->text().isEmpty()) {
-        dialog->deleteLater();
+    CreateAppDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted) {
         return;
     }
-    QString appName = nameEdit->text();
-    dialog->deleteLater();
 
-    QVariantMap args;
+    QString appName = dialog.appName();
+    QVariantMap args = dialog.toArgs();
+    qDebug() << "[AppPage] 创建应用:" << appName << "args:" << args;
+
     auto result = AppService::instance().createApp(devName, appName, args);
     if (!result.isOk()) {
         MessageBox::error(this, "创建应用失败", result.error());
@@ -233,9 +219,36 @@ void AppPage::onCreateApp() {
 
 void AppPage::onDeleteApp(const QString& devName, const QString& appName) {
     auto* confirmDialog = new ElaContentDialog(this);
+    confirmDialog->setWindowTitle("删除提示");
+    confirmDialog->setMinimumWidth(500);
     confirmDialog->setLeftButtonText("取消");
+    confirmDialog->setRightButtonText("确定");
+
+    // 隐藏中间按钮
     confirmDialog->setMiddleButtonText("");
-    confirmDialog->setRightButtonText("删除");
+    auto buttons = confirmDialog->findChildren<ElaPushButton*>();
+    if (buttons.size() >= 2) {
+        buttons[1]->setVisible(false);
+    }
+
+    // 创建中心内容：图标 + 提示文字
+    auto* centralWidget = new QWidget(confirmDialog);
+    auto* layout = new QHBoxLayout(centralWidget);
+    layout->setContentsMargins(20, 20, 20, 20);
+    layout->setSpacing(16);
+
+    // 警告图标
+    auto* iconLabel = new QLabel("⚠️", centralWidget);
+    iconLabel->setStyleSheet("font-size: 24px;");
+    layout->addWidget(iconLabel);
+
+    // 提示文字
+    auto* textLabel = new QLabel(QString("确定要删除应用 %1 吗？此操作不可恢复！").arg(appName), centralWidget);
+    textLabel->setStyleSheet("font-size: 14px; color: #000000;");
+    textLabel->setWordWrap(true);
+    layout->addWidget(textLabel, 1);
+
+    confirmDialog->setCentralWidget(centralWidget);
 
     connect(confirmDialog, &ElaContentDialog::rightButtonClicked, this,
             [this, devName, appName]() {
@@ -252,22 +265,23 @@ void AppPage::onDeleteApp(const QString& devName, const QString& appName) {
 
 void AppPage::onLogin(const QString& devName, const QString& appName) {
     LoginDialog dialog(this);
-
-    auto retryResult = AppService::instance().getRetryCount(devName, appName, "user");
-    if (retryResult.isOk()) {
-        dialog.setRetryCount(retryResult.value());
-    }
+    dialog.setWindowTitle(QString("登录应用 %1").arg(appName));
 
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
 
-    auto result = AppService::instance().login(devName, appName, dialog.role(), dialog.pin());
-    if (!result.isOk()) {
-        MessageBox::error(this, "登录失败", result.error());
-    } else {
+    QString selectedRole = dialog.role();
+    QString inputPin = dialog.pin();
+    qDebug() << "[onLogin] 尝试登录, app:" << appName << "role:" << selectedRole;
+
+    auto result = AppService::instance().login(devName, appName, selectedRole, inputPin);
+    if (result.isOk()) {
+        qDebug() << "[onLogin] 登录成功";
         refreshApps();
+        return;
     }
+    MessageBox::error(this, "登录失败", result.error());
 }
 
 void AppPage::onLogout(const QString& devName, const QString& appName) {

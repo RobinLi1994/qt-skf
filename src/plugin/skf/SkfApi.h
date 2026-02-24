@@ -310,6 +310,37 @@ using PFN_SKF_GenRSAKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ULONG ulBit
  */
 using PFN_SKF_GenRandom = ULONG(SKF_API*)(DEVHANDLE hDev, BYTE* pbRandom, ULONG ulRandomLen);
 
+//=== 对称加密函数指针类型 ===
+
+using HANDLE = void*;  ///< 通用句柄
+
+/**
+ * @brief 设置对称密钥
+ * @param hDev 设备句柄
+ * @param pbKey 密钥数据
+ * @param ulAlgID 算法标识（如 SGD_SM4_ECB）
+ * @param phKey 返回密钥句柄
+ */
+using PFN_SKF_SetSymmKey = ULONG(SKF_API*)(DEVHANDLE hDev, BYTE* pbKey, ULONG ulAlgID, HANDLE* phKey);
+
+/**
+ * @brief 初始化加密
+ * @param hKey 密钥句柄
+ * @param encryptParam 加密参数（BLOCKCIPHERPARAM）
+ */
+using PFN_SKF_EncryptInit = ULONG(SKF_API*)(HANDLE hKey, BLOCKCIPHERPARAM encryptParam);
+
+/**
+ * @brief 对称加密
+ * @param hKey 密钥句柄
+ * @param pbData 明文数据
+ * @param ulDataLen 明文长度
+ * @param pbEncryptedData 密文缓冲区
+ * @param pulEncryptedLen 输入：缓冲区大小；输出：密文长度
+ */
+using PFN_SKF_Encrypt = ULONG(SKF_API*)(HANDLE hKey, BYTE* pbData, ULONG ulDataLen,
+                                         BYTE* pbEncryptedData, PULONG pulEncryptedLen);
+
 //=== 证书操作函数指针类型 ===
 
 /**
@@ -333,8 +364,6 @@ using PFN_SKF_ExportCertificate = ULONG(SKF_API*)(HCONTAINER hContainer, BOOL bS
                                                   PULONG pulCertLen);
 
 //=== 哈希函数指针类型 ===
-
-using HANDLE = void*;  ///< 通用句柄
 
 /**
  * @brief 初始化哈希计算

@@ -59,7 +59,7 @@ Result<void> AppService::login(const QString& devName, const QString& appName, c
     } else {
         auto code = result.error().code();
         if (code == Error::SkfPinIncorrect) {
-            auto retryResult = plugin->getRetryCount(devName, appName, role);
+            auto retryResult = plugin->getRetryCount(devName, appName, role, pin);
             int retryCount = retryResult.isOk() ? retryResult.value() : -1;
             if (emitSignals) {
                 emit pinError(devName, appName, retryCount);
@@ -104,13 +104,14 @@ Result<void> AppService::unlockPin(const QString& devName, const QString& appNam
     return plugin->unlockPin(devName, appName, adminPin, newUserPin, args);
 }
 
-Result<int> AppService::getRetryCount(const QString& devName, const QString& appName, const QString& role) {
+Result<int> AppService::getRetryCount(const QString& devName, const QString& appName,
+                                       const QString& role, const QString& pin) {
     auto* plugin = PluginManager::instance().activePlugin();
     if (!plugin) {
         return Result<int>::err(
             Error(Error::NoActiveModule, "No active plugin", "AppService::getRetryCount"));
     }
-    return plugin->getRetryCount(devName, appName, role);
+    return plugin->getRetryCount(devName, appName, role, pin);
 }
 
 }  // namespace wekey

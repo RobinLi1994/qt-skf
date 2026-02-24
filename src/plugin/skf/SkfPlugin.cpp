@@ -508,27 +508,99 @@ Result<void> SkfPlugin::createApp(const QString& devName, const QString& appName
         return Result<void>::err(devResult.error());
     }
 
+    // 参数解析（参考 Go 实现默认值）
+    QString authPin = args.value("authPin", "1234567812345678").toString();
+    QString adminPin = args.value("adminPin", "12345678").toString();
+    int adminRetry = args.value("adminRetry", 3).toInt();
+    QString userPin = args.value("userPin", "12345678").toString();
+    int userRetry = args.value("userRetry", 3).toInt();
+    int fileRights = args.value("fileRights", 0).toInt();
+
+    // 步骤1：设备认证（参考 Go 的 devAuth 逻辑）
+    // 流程：GenRandom → SetSymmKey(authPIN, SM4_ECB) → EncryptInit → Encrypt(随机数) → DevAuth(密文)
+    if (!lib_->GenRandom || !lib_->SetSymmKey || !lib_->EncryptInit || !lib_->Encrypt || !lib_->DevAuth) {
+        closeDevice(devName);
+        return Result<void>::err(
+            Error(Error::PluginLoadFailed, "设备认证所需接口不完整(GenRandom/SetSymmKey/EncryptInit/Encrypt/DevAuth)",
+                  "SkfPlugin::createApp"));
+    }
+
+    qDebug() << "[createApp] 开始设备认证, devName:" << devName;
+
+    // 1.1 生成16字节随机数
+    constexpr int kRandLen = 16;
+    skf::BYTE randBytes[kRandLen] = {};
+    skf::ULONG ret = lib_->GenRandom(devResult.value(), randBytes, kRandLen);
+    if (ret != skf::SAR_OK) {
+        qWarning() << "[createApp] 生成随机数失败, ret:" << QString::number(ret, 16);
+        closeDevice(devName);
+        return Result<void>::err(Error::fromSkf(ret, "SKF_GenRandom"));
+    }
+    qDebug() << "[createApp] 生成随机数成功";
+
+    // 1.2 用 authPIN 设置对称密钥（SM4 ECB 模式）
+    QByteArray authPinBytes = authPin.toUtf8();
+    skf::HANDLE hKey = nullptr;
+    ret = lib_->SetSymmKey(devResult.value(),
+                           reinterpret_cast<skf::BYTE*>(authPinBytes.data()),
+                           skf::SGD_SM4_ECB, &hKey);
+    if (ret != skf::SAR_OK) {
+        qWarning() << "[createApp] 设置对称密钥失败, ret:" << QString::number(ret, 16);
+        closeDevice(devName);
+        return Result<void>::err(Error::fromSkf(ret, "SKF_SetSymmKey"));
+    }
+    qDebug() << "[createApp] 设置对称密钥成功";
+
+    // 1.3 初始化加密（ECB 模式无需 IV，参数置零）
+    skf::BLOCKCIPHERPARAM bp = {};
+    ret = lib_->EncryptInit(hKey, bp);
+    if (ret != skf::SAR_OK) {
+        qWarning() << "[createApp] 初始化加密失败, ret:" << QString::number(ret, 16);
+        closeDevice(devName);
+        return Result<void>::err(Error::fromSkf(ret, "SKF_EncryptInit"));
+    }
+    qDebug() << "[createApp] 初始化加密成功";
+
+    // 1.4 加密随机数
+    constexpr int kEncBufLen = 256;
+    skf::BYTE encryptBytes[kEncBufLen] = {};
+    skf::ULONG encryptLen = kEncBufLen;
+    ret = lib_->Encrypt(hKey, randBytes, kRandLen, encryptBytes, &encryptLen);
+    if (ret != skf::SAR_OK) {
+        qWarning() << "[createApp] 加密失败, ret:" << QString::number(ret, 16);
+        closeDevice(devName);
+        return Result<void>::err(Error::fromSkf(ret, "SKF_Encrypt"));
+    }
+    qDebug() << "[createApp] 加密成功, encryptLen:" << encryptLen;
+
+    // 1.5 用加密结果做设备认证
+    ret = lib_->DevAuth(devResult.value(), encryptBytes, encryptLen);
+    if (ret != skf::SAR_OK) {
+        qWarning() << "[createApp] 设备认证失败, ret:" << QString::number(ret, 16);
+        closeDevice(devName);
+        return Result<void>::err(Error::fromSkf(ret, "SKF_DevAuth"));
+    }
+    qDebug() << "[createApp] 设备认证成功";
+
+    // 步骤2：创建应用
     if (!lib_->CreateApplication) {
         closeDevice(devName);
         return Result<void>::err(
             Error(Error::PluginLoadFailed, "SKF_CreateApplication not available", "SkfPlugin::createApp"));
     }
 
-    QString adminPin = args.value("adminPin", "12345678").toString();
-    int adminRetry = args.value("adminRetry", 6).toInt();
-    QString userPin = args.value("userPin", "12345678").toString();
-    int userRetry = args.value("userRetry", 6).toInt();
-    int fileRights = args.value("fileRights", 0).toInt();
-
     QByteArray appBytes = appName.toLocal8Bit();
     QByteArray adminPinBytes = adminPin.toLocal8Bit();
     QByteArray userPinBytes = userPin.toLocal8Bit();
 
     skf::HAPPLICATION hApp = nullptr;
-    skf::ULONG ret = lib_->CreateApplication(devResult.value(), appBytes.constData(), adminPinBytes.constData(),
-                                              static_cast<skf::DWORD>(adminRetry), userPinBytes.constData(),
-                                              static_cast<skf::DWORD>(userRetry),
-                                              static_cast<skf::DWORD>(fileRights), &hApp);
+    qDebug() << "[createApp] 创建应用:" << appName
+             << "adminRetry:" << adminRetry << "userRetry:" << userRetry
+             << "fileRights:" << fileRights;
+    ret = lib_->CreateApplication(devResult.value(), appBytes.constData(), adminPinBytes.constData(),
+                                  static_cast<skf::DWORD>(adminRetry), userPinBytes.constData(),
+                                  static_cast<skf::DWORD>(userRetry),
+                                  static_cast<skf::DWORD>(fileRights), &hApp);
 
     if (hApp && lib_->CloseApplication) {
         lib_->CloseApplication(hApp);
@@ -536,9 +608,11 @@ Result<void> SkfPlugin::createApp(const QString& devName, const QString& appName
     closeDevice(devName);
 
     if (ret != skf::SAR_OK) {
+        qWarning() << "[createApp] 创建应用失败, ret:" << QString::number(ret, 16);
         return Result<void>::err(Error::fromSkf(ret, "SKF_CreateApplication"));
     }
 
+    qDebug() << "[createApp] 创建应用成功:" << appName;
     return Result<void>::ok();
 }
 
@@ -669,7 +743,8 @@ Result<void> SkfPlugin::unlockPin(const QString& devName, const QString& appName
     return Result<void>::ok();
 }
 
-Result<int> SkfPlugin::getRetryCount(const QString& devName, const QString& appName, const QString& role) {
+Result<int> SkfPlugin::getRetryCount(const QString& devName, const QString& appName,
+                                      const QString& role, const QString& pin) {
     QMutexLocker locker(&mutex_);
 
     auto appResult = openAppHandle(devName, appName);
@@ -686,8 +761,10 @@ Result<int> SkfPlugin::getRetryCount(const QString& devName, const QString& appN
     skf::ULONG pinType = (role.toLower() == "admin") ? 0 : 1;
     skf::ULONG retryCount = 0;
 
-    // 用空 PIN 调用 VerifyPIN 获取剩余次数（会失败但返回 retryCount）
-    lib_->VerifyPIN(appResult.value(), pinType, "", &retryCount);
+    // 用传入的 PIN 调用 VerifyPIN 获取剩余次数（会失败但返回 retryCount）
+    QByteArray pinBytes = pin.toLocal8Bit();
+    lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+    qDebug() << "[getRetryCount] role:" << role << "retryCount:" << retryCount;
     closeAppHandle(devName, appName);
 
     return Result<int>::ok(static_cast<int>(retryCount));

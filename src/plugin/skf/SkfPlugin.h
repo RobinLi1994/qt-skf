@@ -83,7 +83,8 @@ public:
                            const QString& newPin) override;
     Result<void> unlockPin(const QString& devName, const QString& appName, const QString& adminPin,
                            const QString& newUserPin, const QVariantMap& args) override;
-    Result<int> getRetryCount(const QString& devName, const QString& appName, const QString& role) override;
+    Result<int> getRetryCount(const QString& devName, const QString& appName,
+                              const QString& role, const QString& pin) override;
 
     //--- 容器管理 (3 个方法) ---
 

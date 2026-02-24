@@ -132,9 +132,11 @@ public:
      * @param devName 设备名称
      * @param appName 应用名称
      * @param role 角色
+     * @param pin PIN码（用于验证并获取剩余次数）
      * @return 剩余重试次数
      */
-    virtual Result<int> getRetryCount(const QString& devName, const QString& appName, const QString& role) = 0;
+    virtual Result<int> getRetryCount(const QString& devName, const QString& appName,
+                                      const QString& role, const QString& pin) = 0;
 
     //=== 容器管理 ===
 

@@ -34,7 +34,8 @@ public:
                            const QString& oldPin, const QString& newPin);
     Result<void> unlockPin(const QString& devName, const QString& appName, const QString& adminPin,
                            const QString& newUserPin, const QVariantMap& args);
-    Result<int> getRetryCount(const QString& devName, const QString& appName, const QString& role);
+    Result<int> getRetryCount(const QString& devName, const QString& appName,
+                               const QString& role, const QString& pin);
 
 signals:
     void loginStateChanged(const QString& devName, const QString& appName, bool loggedIn);

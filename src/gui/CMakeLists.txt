@@ -17,6 +17,7 @@ add_library(wekey_gui STATIC
     dialogs/LoginDialog.cpp
     dialogs/CsrDialog.cpp
     dialogs/ImportCertDialog.cpp
+    dialogs/CreateAppDialog.cpp
     dialogs/CreateFileDialog.cpp
     dialogs/MessageBox.cpp
 )

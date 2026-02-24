@@ -103,6 +103,12 @@ public:
     skf::PFN_SKF_GenRSAKeyPair GenRSAKeyPair = nullptr;
     skf::PFN_SKF_GenRandom GenRandom = nullptr;
 
+    //=== 对称加密函数指针 (3 个) ===
+
+    skf::PFN_SKF_SetSymmKey SetSymmKey = nullptr;
+    skf::PFN_SKF_EncryptInit EncryptInit = nullptr;
+    skf::PFN_SKF_Encrypt Encrypt = nullptr;
+
     //=== 证书操作函数指针 (2 个) ===
 
     skf::PFN_SKF_ImportCertificate ImportCertificate = nullptr;
