@@ -1360,6 +1360,29 @@ Result<QByteArray> SkfPlugin::generateCsr(const QString& devName, const QString&
             Error(Error::NotLoggedIn, "App not logged in, please login first", "SkfPlugin::generateCsr"));
     }
 
+    // 使用缓存的凭据验证 PIN（每次操作前重新验证）
+    auto appResult = openAppHandle(devName, appName);
+    if (appResult.isErr()) {
+        qWarning() << "[generateCsr] 打开应用失败:" << appResult.error().message();
+        return Result<QByteArray>::err(appResult.error());
+    }
+    const LoginInfo& cached = loginCache_[loginKey];
+    if (!lib_->VerifyPIN) {
+        closeAppHandle(devName, appName);
+        return Result<QByteArray>::err(
+            Error(Error::PluginLoadFailed, "SKF_VerifyPIN not available", "SkfPlugin::generateCsr"));
+    }
+    skf::ULONG pinType = (cached.role.toLower() == "admin") ? 0 : 1;
+    QByteArray pinBytes = cached.pin.toLocal8Bit();
+    skf::ULONG retryCount = 0;
+    skf::ULONG verifyRet = lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+    if (verifyRet != skf::SAR_OK) {
+        qWarning() << "[generateCsr] VerifyPIN 失败, ret:" << QString::number(verifyRet, 16);
+        closeAppHandle(devName, appName);
+        return Result<QByteArray>::err(Error::fromSkf(verifyRet, "SKF_VerifyPIN"));
+    }
+    qDebug() << "[generateCsr] VerifyPIN 成功, role:" << cached.role;
+
     // 打开容器
     auto containerResult = openContainerHandle(devName, appName, containerName);
     if (containerResult.isErr()) {

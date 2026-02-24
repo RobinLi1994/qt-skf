@@ -363,39 +363,33 @@ void ContainerPage::onDeleteContainer(const QString& devName, const QString& app
 
 void ContainerPage::onGenCsr(const QString& devName, const QString& appName,
                               const QString& containerName) {
-    CsrDialog dialog(this);
+    CsrDialog dialog(devName, appName, containerName, this);
+    dialog.exec();
 
-    if (dialog.exec() != QDialog::Accepted) {
-        return;
+    // CSR 生成成功后刷新容器列表
+    if (dialog.isGenerated()) {
+        refreshContainers();
     }
-
-    if (dialog.regenerateKey()) {
-        auto keyResult = CertService::instance().generateKeyPair(devName, appName, containerName,
-                                                                  dialog.keyType());
-        if (!keyResult.isOk()) {
-            MessageBox::error(this, "生成密钥失败", keyResult.error());
-            return;
-        }
-    }
-
-    MessageBox::info(this, "成功", "密钥对已生成");
-    refreshContainers();
 }
 
 void ContainerPage::onImportCert(const QString& devName, const QString& appName,
                                   const QString& containerName) {
-    ImportCertDialog dialog(this);
+    ImportCertDialog dialog(containerName, this);
 
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
 
-    QByteArray certData = dialog.certPem().toUtf8();
-    auto result = CertService::instance().importCert(devName, appName, containerName, certData, true);
+    // 使用 importKeyCert 统一导入签名证书、加密证书、加密私钥
+    auto result = CertService::instance().importKeyCert(
+        devName, appName, containerName,
+        dialog.sigCertData(), dialog.encCertData(), dialog.encPrivateData(), dialog.isNonGM());
     if (!result.isOk()) {
+        qWarning() << "[onImportCert] 导入失败:" << result.error().message();
         MessageBox::error(this, "导入证书失败", result.error());
     } else {
-        MessageBox::info(this, "成功", "证书已导入");
+        qDebug() << "[onImportCert] 导入成功, container:" << containerName;
+        MessageBox::info(this, "成功", "证书和密钥已导入");
         refreshContainers();
     }
 }
