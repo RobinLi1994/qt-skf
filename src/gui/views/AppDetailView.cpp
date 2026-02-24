@@ -28,6 +28,7 @@
 #include "core/file/FileService.h"
 #include "gui/dialogs/CsrDialog.h"
 #include "gui/dialogs/CreateFileDialog.h"
+#include "gui/dialogs/CertDetailDialog.h"
 #include "gui/dialogs/ImportCertDialog.h"
 #include "gui/dialogs/MessageBox.h"
 
@@ -222,10 +223,16 @@ void AppDetailView::refreshContainers() {
                 [this, cn = c.containerName]() { onImportCert(cn); });
         actionLayout->addWidget(importCertLink);
 
-        auto* exportCertLink = UiHelper::createActionLink(ElaIconType::FileCircleCheck, "查看证书");
-        connect(exportCertLink, &QLabel::linkActivated, this,
-                [this, cn = c.containerName]() { onExportCert(cn); });
-        actionLayout->addWidget(exportCertLink);
+        // 只有证书已导入时才可以查看证书
+        if (c.certImported) {
+            auto* exportCertLink = UiHelper::createActionLink(ElaIconType::FileCircleCheck, "查看证书");
+            connect(exportCertLink, &QLabel::linkActivated, this,
+                    [this, cn = c.containerName]() { onExportCert(cn); });
+            actionLayout->addWidget(exportCertLink);
+        } else {
+            auto* exportCertLink = UiHelper::createDisabledLink(ElaIconType::FileCircleCheck, "查看证书");
+            actionLayout->addWidget(exportCertLink);
+        }
 
         auto* deleteLink = UiHelper::createDangerLink(ElaIconType::TrashCan, "删除");
         connect(deleteLink, &QLabel::linkActivated, this,
@@ -384,26 +391,8 @@ void AppDetailView::onImportCert(const QString& containerName) {
 }
 
 void AppDetailView::onExportCert(const QString& containerName) {
-    auto result = CertService::instance().exportCert(devName_, appName_, containerName, true);
-    if (!result.isOk()) {
-        MessageBox::error(this, "导出证书失败", result.error());
-        return;
-    }
-
-    QString filePath = QFileDialog::getSaveFileName(this, "保存证书", QString(), "PEM 文件 (*.pem);;所有文件 (*)");
-    if (filePath.isEmpty()) {
-        return;
-    }
-
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        MessageBox::error(this, "导出证书失败", "无法写入文件: " + filePath);
-        return;
-    }
-
-    file.write(result.value());
-    file.close();
-    MessageBox::info(this, "成功", "证书已导出到: " + filePath);
+    CertDetailDialog dialog(devName_, appName_, containerName, this);
+    dialog.exec();
 }
 
 // ============================================================

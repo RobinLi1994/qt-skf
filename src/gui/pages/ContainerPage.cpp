@@ -27,6 +27,7 @@
 #include "core/crypto/CertService.h"
 #include "core/device/DeviceService.h"
 #include "gui/dialogs/CsrDialog.h"
+#include "gui/dialogs/CertDetailDialog.h"
 #include "gui/dialogs/ImportCertDialog.h"
 #include "gui/dialogs/MessageBox.h"
 #include "plugin/PluginManager.h"
@@ -396,26 +397,8 @@ void ContainerPage::onImportCert(const QString& devName, const QString& appName,
 
 void ContainerPage::onExportCert(const QString& devName, const QString& appName,
                                   const QString& containerName) {
-    auto result = CertService::instance().exportCert(devName, appName, containerName, true);
-    if (!result.isOk()) {
-        MessageBox::error(this, "导出证书失败", result.error());
-        return;
-    }
-
-    QString filePath = QFileDialog::getSaveFileName(this, "保存证书", QString(), "PEM 文件 (*.pem);;所有文件 (*)");
-    if (filePath.isEmpty()) {
-        return;
-    }
-
-    QFile file(filePath);
-    if (!file.open(QIODevice::WriteOnly)) {
-        MessageBox::error(this, "导出证书失败", "无法写入文件: " + filePath);
-        return;
-    }
-
-    file.write(result.value());
-    file.close();
-    MessageBox::info(this, "成功", "证书已导出到: " + filePath);
+    CertDetailDialog dialog(devName, appName, containerName, this);
+    dialog.exec();
 }
 
 }  // namespace wekey

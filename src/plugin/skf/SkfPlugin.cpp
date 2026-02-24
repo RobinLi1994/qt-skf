@@ -888,7 +888,7 @@ Result<QList<ContainerInfo>> SkfPlugin::enumContainers(const QString& devName, c
         ContainerInfo info;
         info.containerName = name;
 
-        // 尝试获取容器类型
+        // 尝试获取容器类型和证书导入状态
         if (lib_->OpenContainer && lib_->GetContainerType && lib_->CloseContainer) {
             skf::HCONTAINER hContainer = nullptr;
             QByteArray nameBytes = name.toLocal8Bit();
@@ -902,6 +902,23 @@ Result<QList<ContainerInfo>> SkfPlugin::enumContainers(const QString& devName, c
                         info.keyType = ContainerInfo::KeyType::SM2;
                     }
                 }
+
+                // 检查是否已导入证书（尝试导出签名证书，成功且长度>0则已导入）
+                if (lib_->ExportCertificate) {
+                    skf::ULONG certLen = 0;
+                    skf::ULONG certRet = lib_->ExportCertificate(hContainer, 1, nullptr, &certLen);
+                    if (certRet == skf::SAR_OK && certLen > 0) {
+                        info.certImported = true;
+                    } else {
+                        // 签名证书不存在，再检查加密证书
+                        certLen = 0;
+                        certRet = lib_->ExportCertificate(hContainer, 0, nullptr, &certLen);
+                        if (certRet == skf::SAR_OK && certLen > 0) {
+                            info.certImported = true;
+                        }
+                    }
+                }
+
                 lib_->CloseContainer(hContainer);
             }
         }
