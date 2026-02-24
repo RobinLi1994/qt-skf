@@ -113,12 +113,14 @@ void MainWindow::setupNavigation() {
     // ElaIconType 图标替代原有 SVG 图标
     addPageNode("模块管理", new ModulePage, ElaIconType::Puzzle);
     addPageNode("设备管理", new DevicePage, ElaIconType::MicrochipAi);
+    addPageNode("配置管理", new ConfigPage, ElaIconType::Gears);
+    addPageNode("日志查看", new LogPage, ElaIconType::ClipboardList);
 
     // 底部导航节点：配置和日志
-    QString configKey;
+    /*QString configKey;
     addFooterNode("配置管理", new ConfigPage, configKey, 0, ElaIconType::Gears);
     QString logKey;
-    addFooterNode("日志查看", new LogPage, logKey, 0, ElaIconType::ClipboardList);
+    addFooterNode("日志查看", new LogPage, logKey, 0, ElaIconType::ClipboardList);*/
 }
 
 }  // namespace wekey
