@@ -172,6 +172,57 @@ void SkfPlugin::closeDevice(const QString& devName) {
     handles_.remove(devKey);
 }
 
+Result<void> SkfPlugin::performDeviceAuth(skf::DEVHANDLE devHandle, const QString& authPin) {
+    // SKF 设备认证流程：GenRandom → SetSymmKey → EncryptInit → Encrypt → DevAuth
+
+    if (!lib_->GenRandom || !lib_->SetSymmKey || !lib_->EncryptInit || !lib_->Encrypt || !lib_->DevAuth) {
+        return Result<void>::err(
+            Error(Error::PluginLoadFailed, "设备认证所需接口不完整", "SkfPlugin::performDeviceAuth"));
+    }
+
+    // 1. 生成 16 字节随机数
+    constexpr int kRandLen = 16;
+    skf::BYTE randBytes[kRandLen] = {};
+    skf::ULONG ret = lib_->GenRandom(devHandle, randBytes, kRandLen);
+    if (ret != skf::SAR_OK) {
+        return Result<void>::err(Error::fromSkf(ret, "SKF_GenRandom"));
+    }
+
+    // 2. 用 authPIN 设置对称密钥（SM4 ECB 模式）
+    QByteArray authPinBytes = authPin.toUtf8();
+    skf::HANDLE hKey = nullptr;
+    ret = lib_->SetSymmKey(devHandle,
+                           reinterpret_cast<skf::BYTE*>(authPinBytes.data()),
+                           skf::SGD_SM4_ECB, &hKey);
+    if (ret != skf::SAR_OK) {
+        return Result<void>::err(Error::fromSkf(ret, "SKF_SetSymmKey"));
+    }
+
+    // 3. 初始化加密（ECB 模式无需 IV）
+    skf::BLOCKCIPHERPARAM bp = {};
+    ret = lib_->EncryptInit(hKey, bp);
+    if (ret != skf::SAR_OK) {
+        return Result<void>::err(Error::fromSkf(ret, "SKF_EncryptInit"));
+    }
+
+    // 4. 加密随机数
+    constexpr int kEncBufLen = 256;
+    skf::BYTE encryptBytes[kEncBufLen] = {};
+    skf::ULONG encryptLen = kEncBufLen;
+    ret = lib_->Encrypt(hKey, randBytes, kRandLen, encryptBytes, &encryptLen);
+    if (ret != skf::SAR_OK) {
+        return Result<void>::err(Error::fromSkf(ret, "SKF_Encrypt"));
+    }
+
+    // 5. 设备认证
+    ret = lib_->DevAuth(devHandle, encryptBytes, encryptLen);
+    if (ret != skf::SAR_OK) {
+        return Result<void>::err(Error::fromSkf(ret, "SKF_DevAuth"));
+    }
+
+    return Result<void>::ok();
+}
+
 Result<skf::HAPPLICATION> SkfPlugin::openAppHandle(const QString& devName, const QString& appName) {
     QString key = makeKey(devName, appName);
 
@@ -619,6 +670,11 @@ Result<void> SkfPlugin::createApp(const QString& devName, const QString& appName
 Result<void> SkfPlugin::deleteApp(const QString& devName, const QString& appName) {
     QMutexLocker locker(&mutex_);
 
+    // 步骤1：先关闭该应用的句柄（如果已打开）
+    // SKF 规范要求：删除应用前必须先关闭应用句柄
+    closeAppHandle(devName, appName);
+
+    // 步骤2：打开设备句柄
     auto devResult = openDevice(devName);
     if (devResult.isErr()) {
         return Result<void>::err(devResult.error());
@@ -630,6 +686,14 @@ Result<void> SkfPlugin::deleteApp(const QString& devName, const QString& appName
             Error(Error::PluginLoadFailed, "SKF_DeleteApplication not available", "SkfPlugin::deleteApp"));
     }
 
+    // 步骤3：设备认证（删除应用需要设备认证）
+    auto authResult = performDeviceAuth(devResult.value());
+    if (authResult.isErr()) {
+        closeDevice(devName);
+        return authResult;
+    }
+
+    // 步骤4：删除应用
     QByteArray appBytes = appName.toLocal8Bit();
     skf::ULONG ret = lib_->DeleteApplication(devResult.value(), appBytes.constData());
     closeDevice(devName);
@@ -637,6 +701,10 @@ Result<void> SkfPlugin::deleteApp(const QString& devName, const QString& appName
     if (ret != skf::SAR_OK) {
         return Result<void>::err(Error::fromSkf(ret, "SKF_DeleteApplication"));
     }
+
+    // 步骤5：清理登录缓存
+    QString loginKey = devName + "/" + appName;
+    loginCache_.remove(loginKey);
 
     return Result<void>::ok();
 }

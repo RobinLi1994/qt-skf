@@ -147,6 +147,14 @@ private:
     void closeDevice(const QString& devName);
 
     /**
+     * @brief 执行设备认证
+     * @param devHandle 设备句柄
+     * @param authPin 认证 PIN（默认 "1234567812345678"）
+     * @return 认证结果
+     */
+    Result<void> performDeviceAuth(skf::DEVHANDLE devHandle, const QString& authPin = "1234567812345678");
+
+    /**
      * @brief 打开应用
      * @param devName 设备名称
      * @param appName 应用名称
