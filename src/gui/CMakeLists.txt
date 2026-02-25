@@ -7,9 +7,6 @@ add_library(wekey_gui STATIC
     SystemTray.cpp
     pages/ModulePage.cpp
     pages/DevicePage.cpp
-    pages/AppPage.cpp
-    pages/ContainerPage.cpp
-    pages/FilePage.cpp
     views/AppListView.cpp
     views/AppDetailView.cpp
     pages/ConfigPage.cpp
