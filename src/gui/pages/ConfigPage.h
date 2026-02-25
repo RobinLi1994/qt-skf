@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <ElaComboBox.h>
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
 #include <ElaRadioButton.h>
@@ -27,6 +28,7 @@ public:
     ElaRadioButton* roleUserRadio() const;
     ElaRadioButton* roleAdminRadio() const;
     ElaSpinBox* portSpin() const;
+    ElaComboBox* logLevelCombo() const;
     ElaRadioButton* errorSimpleRadio() const;
     ElaRadioButton* errorDetailedRadio() const;
     ElaPushButton* saveButton() const;
@@ -44,6 +46,7 @@ private:
     ElaRadioButton* roleUserRadio_ = nullptr;
     ElaRadioButton* roleAdminRadio_ = nullptr;
     ElaSpinBox* portSpin_ = nullptr;
+    ElaComboBox* logLevelCombo_ = nullptr;
     ElaRadioButton* errorSimpleRadio_ = nullptr;
     ElaRadioButton* errorDetailedRadio_ = nullptr;
     ElaPushButton* saveButton_ = nullptr;

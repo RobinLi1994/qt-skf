@@ -10,6 +10,7 @@
 #include <QHBoxLayout>
 #include <QVBoxLayout>
 
+#include <ElaComboBox.h>
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
 #include <ElaRadioButton.h>
@@ -19,6 +20,7 @@
 
 #include "gui/UiHelper.h"
 #include "config/Config.h"
+#include "log/Logger.h"
 
 namespace wekey {
 
@@ -37,6 +39,7 @@ ElaLineEdit* ConfigPage::unitEdit() const { return unitEdit_; }
 ElaRadioButton* ConfigPage::roleUserRadio() const { return roleUserRadio_; }
 ElaRadioButton* ConfigPage::roleAdminRadio() const { return roleAdminRadio_; }
 ElaSpinBox* ConfigPage::portSpin() const { return portSpin_; }
+ElaComboBox* ConfigPage::logLevelCombo() const { return logLevelCombo_; }
 ElaRadioButton* ConfigPage::errorSimpleRadio() const { return errorSimpleRadio_; }
 ElaRadioButton* ConfigPage::errorDetailedRadio() const { return errorDetailedRadio_; }
 ElaPushButton* ConfigPage::saveButton() const { return saveButton_; }
@@ -110,6 +113,13 @@ void ConfigPage::setupUi() {
     portSpin_->setFixedWidth(120);
     systemLayout->addRow("HTTP 端口:", portSpin_);
 
+    logLevelCombo_ = new ElaComboBox(this);
+    UiHelper::styleComboBox(logLevelCombo_);
+    logLevelCombo_->addItem("Debug", "debug");
+    logLevelCombo_->addItem("Info",  "info");
+    logLevelCombo_->setFixedWidth(120);
+    systemLayout->addRow("日志级别:", logLevelCombo_);
+
     auto* errorLayout = new QHBoxLayout;
     errorSimpleRadio_ = new ElaRadioButton("简洁", this);
     errorDetailedRadio_ = new ElaRadioButton("详细", this);
@@ -154,6 +164,10 @@ void ConfigPage::setupUi() {
         cfg.setDefault("role", roleUserRadio_->isChecked() ? "user" : "admin");
         cfg.setListenPort(":" + QString::number(portSpin_->value()));
         cfg.setErrorMode(errorSimpleRadio_->isChecked() ? "simple" : "detailed");
+        QString logLevel = logLevelCombo_->currentData().toString();
+        cfg.setLogLevel(logLevel);
+        // 立即更新 Logger 运行时级别，无需重启
+        Logger::instance().setLevel(stringToLogLevel(logLevel));
         cfg.save();
     });
 
@@ -180,6 +194,11 @@ void ConfigPage::loadFromConfig() {
     QString portStr = cfg.listenPort();
     portStr.remove(':');
     portSpin_->setValue(portStr.toInt());
+
+    // 日志级别
+    QString level = cfg.logLevel().toLower();
+    int levelIdx = logLevelCombo_->findData(level);
+    logLevelCombo_->setCurrentIndex(levelIdx >= 0 ? levelIdx : 0);
 
     if (cfg.errorMode() == "detailed") {
         errorDetailedRadio_->setChecked(true);

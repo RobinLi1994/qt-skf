@@ -8,6 +8,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonObject>
+#include <QMessageLogger>
 #include <QStandardPaths>
 
 #include "config/Config.h"
@@ -105,6 +106,30 @@ bool Application::loadConfig() {
     return config.load();
 }
 
+// Qt 消息处理器：将 qDebug/qInfo/qWarning/qCritical 转发到 Logger 单例
+// 从 ctx 提取文件名和行号追加到消息末尾，方便定位代码位置
+static void qtMessageHandler(QtMsgType type, const QMessageLogContext& ctx, const QString& msg) {
+    // 提取文件名（去掉路径，只保留 basename）和行号
+    QString location;
+    if (ctx.file && ctx.line > 0) {
+        QString file = QString::fromUtf8(ctx.file);
+        int slash = file.lastIndexOf('/');
+        if (slash < 0) slash = file.lastIndexOf('\\');
+        file = (slash >= 0) ? file.mid(slash + 1) : file;
+        location = QString(" (%1:%2)").arg(file).arg(ctx.line);
+    }
+    QString fullMsg = msg + location;
+
+    Logger& logger = Logger::instance();
+    switch (type) {
+        case QtDebugMsg:    logger.debug(fullMsg); break;
+        case QtInfoMsg:     logger.info(fullMsg);  break;
+        case QtWarningMsg:  logger.warn(fullMsg);  break;
+        case QtCriticalMsg: logger.error(fullMsg); break;
+        case QtFatalMsg:    logger.error(fullMsg); break;
+    }
+}
+
 void Application::initLogging() {
     Config& config = Config::instance();
     Logger& logger = Logger::instance();
@@ -124,6 +149,9 @@ void Application::initLogging() {
         QString logFile = logPath + "/wekey-skf.log";
         logger.setOutputPath(logFile);
     }
+
+    // 将所有 qDebug/qInfo/qWarning/qCritical 转发到 Logger 单例
+    qInstallMessageHandler(qtMessageHandler);
 
     LOG_INFO(QString("日志系统初始化，级别: %1").arg(config.logLevel()));
 }

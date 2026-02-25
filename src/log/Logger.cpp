@@ -5,10 +5,10 @@
 
 #include "log/Logger.h"
 
-#include <QDebug>
 #include <QDir>
 #include <QMutexLocker>
 #include <QTextStream>
+#include <cstdio>
 
 namespace wekey {
 
@@ -107,24 +107,42 @@ void Logger::log(LogLevel level, const QString& message, const QString& source) 
         return;
     }
 
+    // 递归保护：避免 qtMessageHandler → Logger::log → qDebug → qtMessageHandler 死循环
+    thread_local bool inLog = false;
+    if (inLog) return;
+    inLog = true;
+
     LogEntry entry;
     entry.timestamp = QDateTime::currentDateTime();
     entry.level = level;
     entry.message = message;
     entry.source = source;
 
-    // 输出到控制台（Qt Creator 应用程序输出面板可见）
-    QString logLine = QString("[%1] [%2] %3")
-        .arg(logLevelToString(level), source, message);
+    // 直接用 fprintf(stderr) 输出到控制台，避免调用 qDebug/qWarning 触发消息处理器
+    // 格式：时间戳 [级别] 消息，ANSI 颜色区分级别
+    static const char* kReset   = "\033[0m";
+    static const char* kGray    = "\033[90m";   // Debug
+    static const char* kGreen   = "\033[32m";   // Info
+    static const char* kYellow  = "\033[33m";   // Warn
+    static const char* kRed     = "\033[31m";   // Error
+    const char* color = kReset;
     switch (level) {
-        case LogLevel::Debug: qDebug().noquote() << logLine; break;
-        case LogLevel::Info:  qInfo().noquote() << logLine; break;
-        case LogLevel::Warn:  qWarning().noquote() << logLine; break;
-        case LogLevel::Error: qCritical().noquote() << logLine; break;
+        case LogLevel::Debug: color = kGray;   break;
+        case LogLevel::Info:  color = kGreen;  break;
+        case LogLevel::Warn:  color = kYellow; break;
+        case LogLevel::Error: color = kRed;    break;
     }
+    QString timeStr = entry.timestamp.toString("yyyy-MM-dd hh:mm:ss.zzz");
+    QString logLine = source.isEmpty()
+        ? QString("%1 [%2] %3").arg(timeStr, logLevelToString(level), message)
+        : QString("%1 [%2] [%3] %4").arg(timeStr, logLevelToString(level), source, message);
+    fprintf(stderr, "%s%s%s\n", color, qPrintable(logLine), kReset);
+    fflush(stderr);
 
     writeToFile(entry);
     emit logAdded(entry);
+
+    inLog = false;
 }
 
 void Logger::writeToFile(const LogEntry& entry) {

@@ -68,6 +68,13 @@ void LogPage::setupUi() {
     tableView_->setModel(logModel_);
     tableView_->verticalHeader()->setVisible(false);
     tableView_->verticalHeader()->setDefaultSectionSize(36);
+    tableView_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);    // 时间
+    tableView_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);    // 级别
+    tableView_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);    // 来源
+    tableView_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);  // 消息
+    tableView_->setColumnWidth(0, 200);  // yyyy-MM-dd hh:mm:ss.zzz
+    tableView_->setColumnWidth(1, 60);   // DEBUG/INFO
+    tableView_->setColumnWidth(2, 140);  // 来源
     tableView_->horizontalHeader()->setStretchLastSection(true);
     tableView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableView_->setEditTriggers(QAbstractItemView::NoEditTriggers);
