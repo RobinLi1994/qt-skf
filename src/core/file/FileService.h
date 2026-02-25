@@ -25,7 +25,7 @@ public:
     Result<QStringList> enumFiles(const QString& devName, const QString& appName);
     Result<QByteArray> readFile(const QString& devName, const QString& appName, const QString& fileName);
     Result<void> writeFile(const QString& devName, const QString& appName, const QString& fileName,
-                           const QByteArray& data);
+                           const QByteArray& data, int readRights = 0xFF, int writeRights = 0x01);
     Result<void> deleteFile(const QString& devName, const QString& appName, const QString& fileName);
     Result<QByteArray> generateRandom(const QString& devName, int count);
 

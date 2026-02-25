@@ -569,71 +569,15 @@ Result<void> SkfPlugin::createApp(const QString& devName, const QString& appName
     int adminRetry = args.value("adminRetry", 3).toInt();
     QString userPin = args.value("userPin", "12345678").toString();
     int userRetry = args.value("userRetry", 3).toInt();
-    int fileRights = args.value("fileRights", 0).toInt();
+    int fileRights = args.value("fileRights", 255).toInt();
 
-    // 步骤1：设备认证（参考 Go 的 devAuth 逻辑）
-    // 流程：GenRandom → SetSymmKey(authPIN, SM4_ECB) → EncryptInit → Encrypt(随机数) → DevAuth(密文)
-    if (!lib_->GenRandom || !lib_->SetSymmKey || !lib_->EncryptInit || !lib_->Encrypt || !lib_->DevAuth) {
-        closeDevice(devName);
-        return Result<void>::err(
-            Error(Error::PluginLoadFailed, "设备认证所需接口不完整(GenRandom/SetSymmKey/EncryptInit/Encrypt/DevAuth)",
-                  "SkfPlugin::createApp"));
-    }
-
+    // 步骤1：设备认证
     qDebug() << "[createApp] 开始设备认证, devName:" << devName;
-
-    // 1.1 生成16字节随机数
-    constexpr int kRandLen = 16;
-    skf::BYTE randBytes[kRandLen] = {};
-    skf::ULONG ret = lib_->GenRandom(devResult.value(), randBytes, kRandLen);
-    if (ret != skf::SAR_OK) {
-        qWarning() << "[createApp] 生成随机数失败, ret:" << QString::number(ret, 16);
+    auto authResult = performDeviceAuth(devResult.value(), authPin);
+    if (authResult.isErr()) {
         closeDevice(devName);
-        return Result<void>::err(Error::fromSkf(ret, "SKF_GenRandom"));
-    }
-    qDebug() << "[createApp] 生成随机数成功";
-
-    // 1.2 用 authPIN 设置对称密钥（SM4 ECB 模式）
-    QByteArray authPinBytes = authPin.toUtf8();
-    skf::HANDLE hKey = nullptr;
-    ret = lib_->SetSymmKey(devResult.value(),
-                           reinterpret_cast<skf::BYTE*>(authPinBytes.data()),
-                           skf::SGD_SM4_ECB, &hKey);
-    if (ret != skf::SAR_OK) {
-        qWarning() << "[createApp] 设置对称密钥失败, ret:" << QString::number(ret, 16);
-        closeDevice(devName);
-        return Result<void>::err(Error::fromSkf(ret, "SKF_SetSymmKey"));
-    }
-    qDebug() << "[createApp] 设置对称密钥成功";
-
-    // 1.3 初始化加密（ECB 模式无需 IV，参数置零）
-    skf::BLOCKCIPHERPARAM bp = {};
-    ret = lib_->EncryptInit(hKey, bp);
-    if (ret != skf::SAR_OK) {
-        qWarning() << "[createApp] 初始化加密失败, ret:" << QString::number(ret, 16);
-        closeDevice(devName);
-        return Result<void>::err(Error::fromSkf(ret, "SKF_EncryptInit"));
-    }
-    qDebug() << "[createApp] 初始化加密成功";
-
-    // 1.4 加密随机数
-    constexpr int kEncBufLen = 256;
-    skf::BYTE encryptBytes[kEncBufLen] = {};
-    skf::ULONG encryptLen = kEncBufLen;
-    ret = lib_->Encrypt(hKey, randBytes, kRandLen, encryptBytes, &encryptLen);
-    if (ret != skf::SAR_OK) {
-        qWarning() << "[createApp] 加密失败, ret:" << QString::number(ret, 16);
-        closeDevice(devName);
-        return Result<void>::err(Error::fromSkf(ret, "SKF_Encrypt"));
-    }
-    qDebug() << "[createApp] 加密成功, encryptLen:" << encryptLen;
-
-    // 1.5 用加密结果做设备认证
-    ret = lib_->DevAuth(devResult.value(), encryptBytes, encryptLen);
-    if (ret != skf::SAR_OK) {
-        qWarning() << "[createApp] 设备认证失败, ret:" << QString::number(ret, 16);
-        closeDevice(devName);
-        return Result<void>::err(Error::fromSkf(ret, "SKF_DevAuth"));
+        qWarning() << "[createApp] 设备认证失败:" << authResult.error().message();
+        return Result<void>::err(authResult.error());
     }
     qDebug() << "[createApp] 设备认证成功";
 
@@ -652,7 +596,7 @@ Result<void> SkfPlugin::createApp(const QString& devName, const QString& appName
     qDebug() << "[createApp] 创建应用:" << appName
              << "adminRetry:" << adminRetry << "userRetry:" << userRetry
              << "fileRights:" << fileRights;
-    ret = lib_->CreateApplication(devResult.value(), appBytes.constData(), adminPinBytes.constData(),
+    skf::ULONG ret = lib_->CreateApplication(devResult.value(), appBytes.constData(), adminPinBytes.constData(),
                                   static_cast<skf::DWORD>(adminRetry), userPinBytes.constData(),
                                   static_cast<skf::DWORD>(userRetry),
                                   static_cast<skf::DWORD>(fileRights), &hApp);
@@ -2464,12 +2408,40 @@ Result<QByteArray> SkfPlugin::readFile(const QString& devName, const QString& ap
 }
 
 Result<void> SkfPlugin::writeFile(const QString& devName, const QString& appName, const QString& fileName,
-                                   const QByteArray& data) {
+                                   const QByteArray& data, int readRights, int writeRights) {
     QMutexLocker locker(&mutex_);
+
+    qDebug() << "[writeFile] devName:" << devName << "appName:" << appName
+             << "fileName:" << fileName << "dataSize:" << data.size()
+             << "readRights:" << Qt::hex << readRights << "writeRights:" << Qt::hex << writeRights;
+
+    // 检查登录状态（写文件需要先登录应用验证 PIN）
+    QString loginKey = devName + "/" + appName;
+    if (!loginCache_.contains(loginKey)) {
+        qWarning() << "[writeFile] 应用未登录, devName:" << devName << "appName:" << appName;
+        return Result<void>::err(
+            Error(Error::NotLoggedIn, "应用未登录，请先登录应用", "SkfPlugin::writeFile"));
+    }
 
     auto appResult = openAppHandle(devName, appName);
     if (appResult.isErr()) {
         return Result<void>::err(appResult.error());
+    }
+
+    // 验证 PIN（与 importKeyCert/createContainer 保持一致）
+    const LoginInfo& cached = loginCache_[loginKey];
+    if (lib_->VerifyPIN) {
+        skf::ULONG pinType = (cached.role.toLower() == "admin") ? 0 : 1;
+        QByteArray pinBytes = cached.pin.toLocal8Bit();
+        skf::ULONG retryCount = 0;
+        skf::ULONG verifyRet = lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+        if (verifyRet != skf::SAR_OK) {
+            closeAppHandle(devName, appName);
+            qWarning() << "[writeFile] VerifyPIN 失败, ret:" << Qt::hex << verifyRet
+                       << "retryCount:" << retryCount;
+            return Result<void>::err(Error::fromSkf(verifyRet, "SKF_VerifyPIN"));
+        }
+        qDebug() << "[writeFile] VerifyPIN 成功, role:" << cached.role;
     }
 
     if (!lib_->WriteFile) {
@@ -2479,6 +2451,32 @@ Result<void> SkfPlugin::writeFile(const QString& devName, const QString& appName
     }
 
     QByteArray fileBytes = fileName.toLocal8Bit();
+
+    // 先尝试创建文件（若文件已存在则会返回 SAR_FILE_ALREADY_EXIST，此时直接覆盖写入）
+    if (lib_->CreateFile) {
+        skf::ULONG fileSize = static_cast<skf::ULONG>(data.size());
+        // 至少分配 256 字节，避免 0 大小的文件
+        if (fileSize < 256) fileSize = 256;
+
+        skf::ULONG createRet = lib_->CreateFile(
+            appResult.value(), fileBytes.constData(),
+            fileSize,
+            static_cast<skf::ULONG>(readRights),
+            static_cast<skf::ULONG>(writeRights));
+        if (createRet == skf::SAR_OK) {
+            qDebug() << "[writeFile] SKF_CreateFile 成功, fileName:" << fileName;
+        } else if (createRet == skf::SAR_FILE_ALREADY_EXIST) {
+            qDebug() << "[writeFile] 文件已存在，直接覆盖写入, fileName:" << fileName;
+        } else {
+            closeAppHandle(devName, appName);
+            qWarning() << "[writeFile] SKF_CreateFile 失败, ret:" << Qt::hex << createRet;
+            return Result<void>::err(Error::fromSkf(createRet, "SKF_CreateFile"));
+        }
+    } else {
+        qWarning() << "[writeFile] SKF_CreateFile 不可用，直接尝试写入";
+    }
+
+    // 写入数据
     skf::ULONG ret = lib_->WriteFile(
         appResult.value(), fileBytes.constData(), 0,
         const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(data.constData())),
@@ -2486,9 +2484,11 @@ Result<void> SkfPlugin::writeFile(const QString& devName, const QString& appName
     closeAppHandle(devName, appName);
 
     if (ret != skf::SAR_OK) {
+        qWarning() << "[writeFile] SKF_WriteFile 失败, ret:" << Qt::hex << ret;
         return Result<void>::err(Error::fromSkf(ret, "SKF_WriteFile"));
     }
 
+    qDebug() << "[writeFile] 写入成功, fileName:" << fileName;
     return Result<void>::ok();
 }
 

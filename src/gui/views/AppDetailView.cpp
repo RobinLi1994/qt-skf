@@ -150,8 +150,10 @@ void AppDetailView::setupFileTab() {
     fileTable_ = new QTableWidget(0, 3, this);
     fileTable_->setHorizontalHeaderLabels({"文件名", "大小", "操作"});
     fileTable_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    fileTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
-    fileTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::ResizeToContents);
+    fileTable_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
+    fileTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
+    fileTable_->setColumnWidth(1, 100);
+    fileTable_->setColumnWidth(2, 160);
     UiHelper::styleTable(fileTable_);
     layout->addWidget(fileTable_, 1);
 
@@ -415,8 +417,21 @@ void AppDetailView::refreshFiles() {
     for (int i = 0; i < files.size(); ++i) {
         // 文件名
         fileTable_->setItem(i, 0, new QTableWidgetItem(files[i]));
-        // 大小
-        fileTable_->setItem(i, 1, new QTableWidgetItem("--"));
+
+        // 大小：读取文件数据获取实际大小
+        QString sizeText = "--";
+        auto readResult = FileService::instance().readFile(devName_, appName_, files[i]);
+        if (readResult.isOk()) {
+            qint64 sz = readResult.value().size();
+            if (sz < 1024) {
+                sizeText = QString("%1 B").arg(sz);
+            } else {
+                sizeText = QString("%1 KB").arg(QString::number(sz / 1024.0, 'f', 1));
+            }
+        }
+        auto* sizeItem = new QTableWidgetItem(sizeText);
+        sizeItem->setTextAlignment(Qt::AlignCenter);
+        fileTable_->setItem(i, 1, sizeItem);
 
         // 操作链接（纯文字带颜色，无按钮边框）
         auto* buttonWidget = new QWidget(this);
@@ -441,29 +456,26 @@ void AppDetailView::refreshFiles() {
 
 void AppDetailView::onCreateFile() {
     CreateFileDialog dialog(this);
-    if (dialog.exec() == QDialog::Accepted) {
-        auto fileName = dialog.fileName();
-        auto filePath = dialog.filePath();
+    if (dialog.exec() != QDialog::Accepted) return;
 
-        QFile file(filePath);
-        if (!file.open(QIODevice::ReadOnly)) {
-            ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
-                               "无法读取文件：" + file.errorString(), 3000, this);
-            return;
-        }
-        QByteArray fileData = file.readAll();
-        file.close();
+    auto fileName = dialog.fileName();
+    auto fileData = dialog.fileData();
 
-        auto result = FileService::instance().writeFile(devName_, appName_, fileName, fileData);
-        if (result.isErr()) {
-            ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
-                               "创建文件失败：" + result.error().message(), 3000, this);
-            return;
-        }
+    qDebug() << "[onCreateFile] fileName:" << fileName << "dataSize:" << fileData.size()
+             << "readRights:" << Qt::hex << dialog.readRights()
+             << "writeRights:" << Qt::hex << dialog.writeRights();
 
-        ElaMessageBar::success(ElaMessageBarType::TopRight, "成功", "文件创建成功", 2000, this);
-        refreshFiles();
+    auto result = FileService::instance().writeFile(
+        devName_, appName_, fileName, fileData,
+        dialog.readRights(), dialog.writeRights());
+
+    if (result.isErr()) {
+        MessageBox::error(this, "上传文件失败", result.error());
+        return;
     }
+
+    ElaMessageBar::success(ElaMessageBarType::TopRight, "成功", "文件上传成功", 2000, this);
+    refreshFiles();
 }
 
 void AppDetailView::onReadFile(const QString& fileName) {
@@ -474,15 +486,13 @@ void AppDetailView::onReadFile(const QString& fileName) {
 
     auto result = FileService::instance().readFile(devName_, appName_, fileName);
     if (result.isErr()) {
-        ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
-                           "读取文件失败：" + result.error().message(), 3000, this);
+        MessageBox::error(this, "读取文件失败", result.error());
         return;
     }
 
     QFile file(savePath);
     if (!file.open(QIODevice::WriteOnly)) {
-        ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
-                           "保存文件失败：" + file.errorString(), 3000, this);
+        MessageBox::error(this, "保存文件失败", result.error());
         return;
     }
 
@@ -495,16 +505,42 @@ void AppDetailView::onReadFile(const QString& fileName) {
 
 void AppDetailView::onDeleteFile(const QString& fileName) {
     auto* confirmDialog = new ElaContentDialog(this);
+    confirmDialog->setWindowTitle("删除确认");
+    confirmDialog->setMinimumWidth(500);
     confirmDialog->setLeftButtonText("取消");
     confirmDialog->setMiddleButtonText("");
-    confirmDialog->setRightButtonText("删除");
+    confirmDialog->setRightButtonText("确定");
+
+    // 隐藏中间按钮
+    auto buttons = confirmDialog->findChildren<ElaPushButton*>();
+    if (buttons.size() >= 2) {
+        buttons[1]->setVisible(false);
+    }
+
+    // 创建中心内容：图标 + 提示文字
+    auto* centralWidget = new QWidget(confirmDialog);
+    auto* layout = new QHBoxLayout(centralWidget);
+    layout->setContentsMargins(20, 20, 20, 20);
+    layout->setSpacing(16);
+
+    // 警告图标
+    auto* iconLabel = new QLabel("⚠️", centralWidget);
+    iconLabel->setStyleSheet("font-size: 24px;");
+    layout->addWidget(iconLabel);
+
+    // 提示文字
+    auto* textLabel = new QLabel(QString("确定要删除文件 %1 吗？").arg(fileName), centralWidget);
+    textLabel->setStyleSheet("font-size: 14px; color: #000000;");
+    textLabel->setWordWrap(true);
+    layout->addWidget(textLabel, 1);
+
+    confirmDialog->setCentralWidget(centralWidget);
 
     connect(confirmDialog, &ElaContentDialog::rightButtonClicked, this,
             [this, fileName]() {
                 auto result = FileService::instance().deleteFile(devName_, appName_, fileName);
                 if (result.isErr()) {
-                    ElaMessageBar::error(ElaMessageBarType::TopRight, "错误",
-                                       "删除文件失败：" + result.error().message(), 3000, this);
+                    MessageBox::error(this, "删除文件失败", result.error());
                     return;
                 }
                 ElaMessageBar::success(ElaMessageBarType::TopRight, "成功", "文件已删除", 2000, this);

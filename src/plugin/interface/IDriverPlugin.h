@@ -298,15 +298,25 @@ public:
     virtual Result<QByteArray> readFile(const QString& devName, const QString& appName, const QString& fileName) = 0;
 
     /**
-     * @brief 写入文件
+     * @brief 写入文件（先创建文件再写入数据）
+     *
+     * 若文件不存在则先调用 SKF_CreateFile 创建，再调用 SKF_WriteFile 写入数据。
+     * 权限值对应 SKF 规范：
+     *   - SECURE_NEVER_ACCOUNT  = 0x00000000 不允许
+     *   - SECURE_ADM_ACCOUNT    = 0x00000001 管理员权限
+     *   - SECURE_USER_ACCOUNT   = 0x00000010 用户权限
+     *   - SECURE_ANYONE_ACCOUNT = 0x000000FF 任何人
+     *
      * @param devName 设备名称
      * @param appName 应用名称
      * @param fileName 文件名
      * @param data 文件数据
+     * @param readRights 读权限，默认 0xFF（任何人可读）
+     * @param writeRights 写权限，默认 0x01（仅管理员可写）
      * @return 操作结果
      */
     virtual Result<void> writeFile(const QString& devName, const QString& appName, const QString& fileName,
-                                   const QByteArray& data) = 0;
+                                   const QByteArray& data, int readRights = 0xFF, int writeRights = 0x01) = 0;
 
     /**
      * @brief 删除文件

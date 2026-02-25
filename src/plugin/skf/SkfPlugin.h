@@ -135,7 +135,7 @@ public:
     Result<QStringList> enumFiles(const QString& devName, const QString& appName) override;
     Result<QByteArray> readFile(const QString& devName, const QString& appName, const QString& fileName) override;
     Result<void> writeFile(const QString& devName, const QString& appName, const QString& fileName,
-                           const QByteArray& data) override;
+                           const QByteArray& data, int readRights = 0xFF, int writeRights = 0x01) override;
     Result<void> deleteFile(const QString& devName, const QString& appName, const QString& fileName) override;
 
     //--- 其他 (1 个方法) ---

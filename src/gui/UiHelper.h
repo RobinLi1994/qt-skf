@@ -404,7 +404,7 @@ inline QFrame* createDivider(QWidget* parent = nullptr) {
 inline void styleDialog(QDialog* dialog) {
     dialog->setStyleSheet(
         "QDialog { background-color: #ffffff; }"
-        "QLabel { color: #000000d9; font-size: 14px; }"
+        "QLabel { color: rgba(0,0,0,0.85); font-size: 14px; }"
     );
 }
 

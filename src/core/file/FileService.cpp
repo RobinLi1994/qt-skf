@@ -35,13 +35,13 @@ Result<QByteArray> FileService::readFile(const QString& devName, const QString& 
 }
 
 Result<void> FileService::writeFile(const QString& devName, const QString& appName, const QString& fileName,
-                                     const QByteArray& data) {
+                                     const QByteArray& data, int readRights, int writeRights) {
     auto* plugin = PluginManager::instance().activePlugin();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "No active plugin", "FileService::writeFile"));
     }
-    return plugin->writeFile(devName, appName, fileName, data);
+    return plugin->writeFile(devName, appName, fileName, data, readRights, writeRights);
 }
 
 Result<void> FileService::deleteFile(const QString& devName, const QString& appName, const QString& fileName) {

@@ -12,6 +12,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QTimer>
 #include <QVBoxLayout>
 
 #include <ElaLineEdit.h>
@@ -329,6 +330,17 @@ void DevicePage::navigateToDeviceList() {
     qDebug() << "[DevicePage] navigateToDeviceList";
     stack_->setCurrentIndex(0);
     refreshTable();
+}
+
+void DevicePage::showEvent(QShowEvent* event) {
+    ElaScrollPage::showEvent(event);
+    // 每次通过左侧导航菜单切换到设备管理时，重置到设备列表页
+    // 仅在非设备列表页时才重置（避免首次显示时与构造函数中的 refreshTable 重复）
+    if (stack_->currentIndex() != 0) {
+        stack_->setCurrentIndex(0);
+        // 延迟刷新：让页面切换动画先完成，避免同步刷新阻塞 UI 导致卡顿
+        QTimer::singleShot(0, this, &DevicePage::refreshTable);
+    }
 }
 
 }  // namespace wekey

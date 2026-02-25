@@ -1,15 +1,19 @@
 /**
  * @file CreateFileDialog.cpp
- * @brief 创建文件对话框实现
+ * @brief 上传文件对话框实现
+ *
+ * 支持选择本地文件上传到设备，设置文件名和读写权限。
+ * 权限值对应 SKF 规范 SECURE_* 常量。
  */
 
 #include "CreateFileDialog.h"
 
-#include <QVBoxLayout>
-#include <QHBoxLayout>
-#include <QFormLayout>
+#include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
+#include <QFormLayout>
+#include <QHBoxLayout>
+#include <QVBoxLayout>
 
 #include <ElaComboBox.h>
 #include <ElaLineEdit.h>
@@ -19,95 +23,118 @@
 
 namespace wekey {
 
+// SKF 权限常量（对应文档 6.4.12 权限类型表）
+static constexpr int SECURE_NEVER_ACCOUNT  = 0x00000000;  ///< 不允许
+static constexpr int SECURE_ADM_ACCOUNT    = 0x00000001;  ///< 管理员权限
+static constexpr int SECURE_USER_ACCOUNT   = 0x00000010;  ///< 用户权限
+static constexpr int SECURE_ANYONE_ACCOUNT = 0x000000FF;  ///< 任何人
+
 CreateFileDialog::CreateFileDialog(QWidget* parent) : QDialog(parent) {
-    setupUi();
-    setWindowTitle("创建文件");
-    resize(500, 340);
+    setWindowTitle("上传文件");
+    resize(520, 380);
     UiHelper::styleDialog(this);
+    setupUi();
 }
 
 void CreateFileDialog::setupUi() {
     auto* mainLayout = new QVBoxLayout(this);
-    mainLayout->setContentsMargins(20, 20, 20, 20);
-    mainLayout->setSpacing(15);
+    mainLayout->setContentsMargins(UiHelper::kSpaceXL, UiHelper::kSpaceXL,
+                                   UiHelper::kSpaceXL, UiHelper::kSpaceLG);
+    mainLayout->setSpacing(UiHelper::kSpaceLG);
 
-    // 表单区域
-    auto* formLayout = new QFormLayout();
-    formLayout->setSpacing(10);
-
-    // 文件名
+    // ---- 文件名（必填）----
+    auto* nameRow = new QVBoxLayout;
+    nameRow->setSpacing(UiHelper::kSpaceSM);
+    auto* nameLabel = new QLabel(this);
+    nameLabel->setTextFormat(Qt::RichText);
+    nameLabel->setText("<span style='color:#ff4d4f;'>*</span> 文件名");
+    nameRow->addWidget(nameLabel);
     nameEdit_ = new ElaLineEdit(this);
     UiHelper::styleLineEdit(nameEdit_);
-    nameEdit_->setPlaceholderText("输入设备文件名");
+    nameEdit_->setPlaceholderText("请输入文件名");
     connect(nameEdit_, &ElaLineEdit::textChanged, this, &CreateFileDialog::validate);
-    formLayout->addRow("文件名:", nameEdit_);
+    nameRow->addWidget(nameEdit_);
+    mainLayout->addLayout(nameRow);
 
-    // 本地文件路径
-    auto* pathLayout = new QHBoxLayout();
+    // ---- 文件选择（必填）----
+    auto* fileRow = new QVBoxLayout;
+    fileRow->setSpacing(UiHelper::kSpaceSM);
+    auto* fileLabel = new QLabel(this);
+    fileLabel->setTextFormat(Qt::RichText);
+    fileLabel->setText("<span style='color:#ff4d4f;'>*</span> 文件");
+    fileRow->addWidget(fileLabel);
+
+    auto* filePickRow = new QHBoxLayout;
+    filePickRow->setSpacing(UiHelper::kSpaceSM);
+
+    // 隐藏路径框，只用按钮触发文件选择
     pathEdit_ = new ElaLineEdit(this);
-    UiHelper::styleLineEdit(pathEdit_);
-    pathEdit_->setPlaceholderText("选择要上传的本地文件");
-    pathEdit_->setReadOnly(true);
-    pathLayout->addWidget(pathEdit_);
+    pathEdit_->setVisible(false);  // 路径在按钮旁边的标签展示
 
-    browseButton_ = new ElaPushButton("浏览...", this);
+    browseButton_ = new ElaPushButton("  选择文件", this);
     UiHelper::styleDefaultButton(browseButton_);
+    browseButton_->setMinimumWidth(110);
     connect(browseButton_, &ElaPushButton::clicked, this, &CreateFileDialog::onBrowseClicked);
-    pathLayout->addWidget(browseButton_);
+    filePickRow->addWidget(browseButton_);
 
-    formLayout->addRow("本地文件:", pathLayout);
+    sizeLabel_ = new QLabel(this);
+    sizeLabel_->setStyleSheet("QLabel { color: rgba(0,0,0,0.45); font-size: 13px; }");
+    filePickRow->addWidget(sizeLabel_, 1);
+    fileRow->addLayout(filePickRow);
 
-    // 文件大小
-    sizeLabel_ = new QLabel("--", this);
-    formLayout->addRow("文件大小:", sizeLabel_);
+    // 错误提示
+    errorLabel_ = new QLabel(this);
+    errorLabel_->setStyleSheet("QLabel { color: #ff4d4f; font-size: 12px; }");
+    errorLabel_->setVisible(false);
+    fileRow->addWidget(errorLabel_);
 
-    // 读权限
+    mainLayout->addLayout(fileRow);
+
+    // ---- 读取权限（可选）----
+    auto* readRow = new QVBoxLayout;
+    readRow->setSpacing(UiHelper::kSpaceSM);
+    readRow->addWidget(new QLabel("读取权限", this));
     readRightsCombo_ = new ElaComboBox(this);
     UiHelper::styleComboBox(readRightsCombo_);
-    readRightsCombo_->addItem("所有人可读", "Everyone");
-    readRightsCombo_->addItem("仅用户可读", "UserOnly");
-    readRightsCombo_->addItem("仅管理员可读", "AdminOnly");
-    readRightsCombo_->setCurrentIndex(0);
-    formLayout->addRow("读权限:", readRightsCombo_);
+    readRightsCombo_->addItem("限制权限",   SECURE_NEVER_ACCOUNT);
+    readRightsCombo_->addItem("管理员权限", SECURE_ADM_ACCOUNT);
+    readRightsCombo_->addItem("普通用户权限", SECURE_USER_ACCOUNT);
+    readRightsCombo_->addItem("任何人权限", SECURE_ANYONE_ACCOUNT);
+    readRightsCombo_->setCurrentIndex(3);  // 默认任何人可读
+    // placeholder 效果（ElaComboBox 不支持 placeholder，用第一项空占位已足够）
+    readRow->addWidget(readRightsCombo_);
+    mainLayout->addLayout(readRow);
 
-    // 写权限
+    // ---- 写入权限（可选）----
+    auto* writeRow = new QVBoxLayout;
+    writeRow->setSpacing(UiHelper::kSpaceSM);
+    writeRow->addWidget(new QLabel("写入权限", this));
     writeRightsCombo_ = new ElaComboBox(this);
     UiHelper::styleComboBox(writeRightsCombo_);
-    writeRightsCombo_->addItem("所有人可写", "Everyone");
-    writeRightsCombo_->addItem("仅用户可写", "UserOnly");
-    writeRightsCombo_->addItem("仅管理员可写", "AdminOnly");
-    writeRightsCombo_->setCurrentIndex(2);  // 默认仅管理员可写
-    formLayout->addRow("写权限:", writeRightsCombo_);
-
-    mainLayout->addLayout(formLayout);
-
-    // 提示信息
-    auto* hintLabel = new QLabel("* 文件大小不能超过 8KB", this);
-    QFont hintFont = hintLabel->font();
-    hintFont.setPointSize(hintFont.pointSize() - 1);
-    hintLabel->setFont(hintFont);
-    hintLabel->setStyleSheet("QLabel { color: #666; }");
-    mainLayout->addWidget(hintLabel);
+    writeRightsCombo_->addItem("限制权限",   SECURE_NEVER_ACCOUNT);
+    writeRightsCombo_->addItem("管理员权限", SECURE_ADM_ACCOUNT);
+    writeRightsCombo_->addItem("普通用户权限", SECURE_USER_ACCOUNT);
+    writeRightsCombo_->addItem("任何人权限", SECURE_ANYONE_ACCOUNT);
+    writeRightsCombo_->setCurrentIndex(3);  // 默认任何人可写
+    writeRow->addWidget(writeRightsCombo_);
+    mainLayout->addLayout(writeRow);
 
     mainLayout->addStretch();
-
     mainLayout->addWidget(UiHelper::createDivider(this));
 
-    // 按钮
+    // ---- 底部按钮 ----
     auto* btnLayout = new QHBoxLayout;
     btnLayout->addStretch();
-    cancelButton_ = new ElaPushButton("取消", this);
+    cancelButton_ = new ElaPushButton("取 消", this);
     UiHelper::styleDefaultButton(cancelButton_);
     connect(cancelButton_, &ElaPushButton::clicked, this, &QDialog::reject);
     btnLayout->addWidget(cancelButton_);
-    okButton_ = new ElaPushButton("确定", this);
+    okButton_ = new ElaPushButton("确 定", this);
     UiHelper::stylePrimaryButton(okButton_);
+    okButton_->setEnabled(false);
     connect(okButton_, &ElaPushButton::clicked, this, &QDialog::accept);
     btnLayout->addWidget(okButton_);
     mainLayout->addLayout(btnLayout);
-
-    // 初始状态：禁用确定按钮
-    okButton_->setEnabled(false);
 }
 
 QString CreateFileDialog::fileName() const {
@@ -118,77 +145,80 @@ QString CreateFileDialog::filePath() const {
     return pathEdit_->text().trimmed();
 }
 
-QString CreateFileDialog::readRights() const {
-    return readRightsCombo_->currentData().toString();
+int CreateFileDialog::readRights() const {
+    return readRightsCombo_->currentData().toInt();
 }
 
-QString CreateFileDialog::writeRights() const {
-    return writeRightsCombo_->currentData().toString();
+int CreateFileDialog::writeRights() const {
+    return writeRightsCombo_->currentData().toInt();
+}
+
+QByteArray CreateFileDialog::fileData() const {
+    return fileData_;
 }
 
 void CreateFileDialog::onBrowseClicked() {
-    QString path = QFileDialog::getOpenFileName(this, "选择文件");
-    if (!path.isEmpty()) {
-        pathEdit_->setText(path);
-        onFilePathChanged();
+    QString path = QFileDialog::getOpenFileName(this, "选择要上传的文件");
+    if (path.isEmpty()) return;
 
-        // 如果文件名为空，自动填充为本地文件名
-        if (nameEdit_->text().trimmed().isEmpty()) {
-            QFileInfo fileInfo(path);
-            nameEdit_->setText(fileInfo.fileName());
-        }
+    pathEdit_->setText(path);
+    onFilePathChanged();
+
+    // 若文件名为空，自动填充为本地文件名
+    if (nameEdit_->text().trimmed().isEmpty()) {
+        QFileInfo fileInfo(path);
+        nameEdit_->setText(fileInfo.fileName());
     }
 }
 
 void CreateFileDialog::onFilePathChanged() {
     QString path = pathEdit_->text().trimmed();
+    fileData_.clear();
+    errorLabel_->setVisible(false);
+
     if (path.isEmpty()) {
-        sizeLabel_->setText("--");
+        sizeLabel_->setText("");
         validate();
         return;
     }
 
     QFileInfo fileInfo(path);
     if (!fileInfo.exists() || !fileInfo.isFile()) {
-        sizeLabel_->setText("文件不存在");
-        sizeLabel_->setStyleSheet("QLabel { color: red; }");
+        errorLabel_->setText("文件不存在");
+        errorLabel_->setVisible(true);
+        sizeLabel_->setText("");
         validate();
         return;
     }
 
     qint64 size = fileInfo.size();
     if (size > MAX_FILE_SIZE) {
-        sizeLabel_->setText(QString("%1 字节 (超出限制)").arg(size));
-        sizeLabel_->setStyleSheet("QLabel { color: red; }");
-    } else {
-        sizeLabel_->setText(QString("%1 字节").arg(size));
-        sizeLabel_->setStyleSheet("QLabel { color: green; }");
+        errorLabel_->setText(QString("文件大小 %1 字节，超出 %2 字节限制")
+                                 .arg(size).arg(MAX_FILE_SIZE));
+        errorLabel_->setVisible(true);
+        sizeLabel_->setText("");
+        validate();
+        return;
     }
 
+    // 读取文件数据
+    QFile file(path);
+    if (!file.open(QIODevice::ReadOnly)) {
+        errorLabel_->setText("无法读取文件：" + file.errorString());
+        errorLabel_->setVisible(true);
+        validate();
+        return;
+    }
+    fileData_ = file.readAll();
+    file.close();
+
+    sizeLabel_->setText(QString("%1  字节").arg(fileData_.size()));
+    qDebug() << "[CreateFileDialog] 文件已加载, path:" << path << "size:" << fileData_.size();
     validate();
 }
 
 void CreateFileDialog::validate() {
-    bool valid = true;
-
-    // 检查文件名
-    if (nameEdit_->text().trimmed().isEmpty()) {
-        valid = false;
-    }
-
-    // 检查文件路径
-    QString path = pathEdit_->text().trimmed();
-    if (path.isEmpty()) {
-        valid = false;
-    } else {
-        QFileInfo fileInfo(path);
-        if (!fileInfo.exists() || !fileInfo.isFile()) {
-            valid = false;
-        } else if (fileInfo.size() > MAX_FILE_SIZE) {
-            valid = false;
-        }
-    }
-
+    bool valid = !nameEdit_->text().trimmed().isEmpty() && !fileData_.isEmpty();
     okButton_->setEnabled(valid);
 }
 
