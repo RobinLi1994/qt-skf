@@ -1189,22 +1189,49 @@ EVP_PKEY* createSm2EvpPKey(const skf::ECCPUBLICKEYBLOB& blob) {
  * 使用 EVP_PKEY_fromdata (OpenSSL 3.0+) 避免弃用警告
  */
 EVP_PKEY* createRsaEvpPKey(const skf::RSAPUBLICKEYBLOB& blob) {
-    int modulusLen = static_cast<int>(blob.bitLen / 8);
-    BIGNUM* bn_n = BN_bin2bn(blob.modulus, modulusLen, nullptr);
-    BIGNUM* bn_e = BN_bin2bn(blob.publicExponent, 4, nullptr);
-    if (!bn_n || !bn_e) {
-        BN_free(bn_n);
-        BN_free(bn_e);
+
+    if (blob.bitLen == 0 || blob.bitLen > 4096) {
+        qWarning() << "[createRsaEvpPKey] 非法 BitLen:" << blob.bitLen;
         return nullptr;
     }
 
-    OSSL_PARAM params[] = {
-        OSSL_PARAM_construct_BN("n", nullptr, 0),
-        OSSL_PARAM_construct_BN("e", nullptr, 0),
-        OSSL_PARAM_END
-    };
+    int modulusLen = static_cast<int>(blob.bitLen / 8);
 
-    // 序列化 BIGNUM 为字节数组
+    // ===== 关键修复：modulus 是小端存储，BN_bin2bn 需要大端 =====
+    // 复制并反转字节序
+    std::vector<unsigned char> modulusBE(static_cast<size_t>(modulusLen));
+    for (int i = 0; i < modulusLen; ++i) {
+        modulusBE[i] = blob.modulus[modulusLen - 1 - i];
+    }
+    BIGNUM* bn_n = BN_bin2bn(modulusBE.data(), modulusLen, nullptr);
+
+    // publicExponent 同样是小端，通常是 {0x01, 0x00, 0x01, 0x00} 表示 65537
+    // 需要反转后再跳过前导零
+    int expBufLen = static_cast<int>(sizeof(blob.publicExponent));
+    std::vector<unsigned char> expBE(static_cast<size_t>(expBufLen));
+    for (int i = 0; i < expBufLen; ++i) {
+        expBE[i] = blob.publicExponent[expBufLen - 1 - i];
+    }
+    // 跳过反转后的前导零
+    const unsigned char* expPtr = expBE.data();
+    int expLen = expBufLen;
+    while (expLen > 1 && *expPtr == 0x00) {
+        ++expPtr;
+        --expLen;
+    }
+    BIGNUM* bn_e = BN_bin2bn(expPtr, expLen, nullptr);
+
+    if (!bn_n || !bn_e) {
+        BN_free(bn_n); BN_free(bn_e);
+        return nullptr;
+    }
+
+    if (!BN_is_odd(bn_n)) {
+        qWarning() << "[createRsaEvpPKey] 模数仍为偶数，字节序处理有误";
+        BN_free(bn_n); BN_free(bn_e);
+        return nullptr;
+    }
+
     int nLen = BN_num_bytes(bn_n);
     int eLen = BN_num_bytes(bn_e);
     std::vector<unsigned char> nBuf(static_cast<size_t>(nLen));
@@ -1214,8 +1241,15 @@ EVP_PKEY* createRsaEvpPKey(const skf::RSAPUBLICKEYBLOB& blob) {
     BN_free(bn_n);
     BN_free(bn_e);
 
-    params[0] = OSSL_PARAM_construct_BN("n", nBuf.data(), static_cast<size_t>(nLen));
-    params[1] = OSSL_PARAM_construct_BN("e", eBuf.data(), static_cast<size_t>(eLen));
+    qDebug() << "[createRsaEvpPKey] modulus首字节(应为非零奇数):" << QString::number(nBuf[0], 16);
+    qDebug() << "[createRsaEvpPKey] exponent(hex):"
+             << QByteArray(reinterpret_cast<const char*>(eBuf.data()), eLen).toHex();
+
+    OSSL_PARAM params[] = {
+        OSSL_PARAM_construct_BN("n", nBuf.data(), static_cast<size_t>(nLen)),
+        OSSL_PARAM_construct_BN("e", eBuf.data(), static_cast<size_t>(eLen)),
+        OSSL_PARAM_END
+    };
 
     EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new_from_name(nullptr, "RSA", nullptr);
     if (!ctx) return nullptr;
@@ -1516,6 +1550,7 @@ Result<QByteArray> SkfPlugin::generateCsr(const QString& devName, const QString&
             const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(defaultId)),
             idLen, &hHash);
         if (ret != skf::SAR_OK || !hHash) {
+            closeDevice(devName);
             closeContainerHandle(devName, appName, containerName);
             return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_DigestInit"));
         }
@@ -1528,6 +1563,7 @@ Result<QByteArray> SkfPlugin::generateCsr(const QString& devName, const QString&
             static_cast<skf::ULONG>(certReqInfoDer.size()),
             reinterpret_cast<skf::BYTE*>(digest.data()), &digestLen);
         if (ret != skf::SAR_OK) {
+            closeDevice(devName);
             closeContainerHandle(devName, appName, containerName);
             return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_Digest"));
         }
@@ -1538,6 +1574,7 @@ Result<QByteArray> SkfPlugin::generateCsr(const QString& devName, const QString&
         ret = lib_->ECCSignData(containerResult.value(),
             reinterpret_cast<skf::BYTE*>(digest.data()), 32, &eccSig);
         if (ret != skf::SAR_OK) {
+            closeDevice(devName);
             closeContainerHandle(devName, appName, containerName);
             return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_ECCSignData"));
         }
@@ -1545,66 +1582,97 @@ Result<QByteArray> SkfPlugin::generateCsr(const QString& devName, const QString&
         // 使用 OpenSSL ECDSA_SIG 进行 DER 编码
         signatureValue = encodeEccSignatureDer(eccSig);
         if (signatureValue.isEmpty()) {
+            closeDevice(devName);
             closeContainerHandle(devName, appName, containerName);
             return Result<QByteArray>::err(
                 Error(Error::Fail, "Failed to encode ECC signature", "SkfPlugin::generateCsr"));
         }
+
+        // SM2 路径完成，关闭设备句柄
+        closeDevice(devName);
     } else {
-        // RSA 签名：SHA-256 哈希 + SKF_RSASignData
+
+
+        // RSA 签名：OpenSSL 软件 SHA-256 哈希（与 Java MessageDigest 对齐）+ PKCS#1 v1.5 DigestInfo + RSASignData
         if (!lib_->RSASignData) {
             closeContainerHandle(devName, appName, containerName);
             return Result<QByteArray>::err(
                 Error(Error::PluginLoadFailed, "SKF_RSASignData not available", "SkfPlugin::generateCsr"));
         }
 
-        // 使用 OpenSSL 计算 SHA-256 哈希
+        // 使用 OpenSSL 软件计算 SHA-256（SHA-256 是公开计算，无需走硬件）
+        unsigned char sha256Hash[32];
         unsigned int sha256Len = 0;
-        unsigned char sha256Hash[EVP_MAX_MD_SIZE];
         EVP_MD_CTX* mdCtx = EVP_MD_CTX_new();
-        EVP_DigestInit_ex(mdCtx, EVP_sha256(), nullptr);
-        EVP_DigestUpdate(mdCtx, certReqInfoDer.constData(), static_cast<size_t>(certReqInfoDer.size()));
-        EVP_DigestFinal_ex(mdCtx, sha256Hash, &sha256Len);
+        if (!mdCtx ||
+            EVP_DigestInit_ex(mdCtx, EVP_sha256(), nullptr) != 1 ||
+            EVP_DigestUpdate(mdCtx, certReqInfoDer.constData(), static_cast<size_t>(certReqInfoDer.size())) != 1 ||
+            EVP_DigestFinal_ex(mdCtx, sha256Hash, &sha256Len) != 1) {
+            EVP_MD_CTX_free(mdCtx);
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(
+                Error(Error::Fail, "OpenSSL SHA-256 digest failed", "SkfPlugin::generateCsr"));
+        }
         EVP_MD_CTX_free(mdCtx);
 
-        // 构建 PKCS#1 v1.5 DigestInfo（使用 OpenSSL 编码）
-        // DigestInfo ::= SEQUENCE { AlgorithmIdentifier, OCTET STRING hash }
-        X509_ALGOR* digestAlg = X509_ALGOR_new();
-        X509_ALGOR_set0(digestAlg, OBJ_nid2obj(NID_sha256), V_ASN1_NULL, nullptr);
-        unsigned char* algDer = nullptr;
-        int algDerLen = i2d_X509_ALGOR(digestAlg, &algDer);
-        X509_ALGOR_free(digestAlg);
+        QByteArray digest(reinterpret_cast<const char*>(sha256Hash), static_cast<int>(sha256Len));
+        qDebug() << "[generateCsr] RSA SHA-256 digest(hex):" << digest.toHex();
 
-        // DigestInfo 手动组装: SEQUENCE { algId, OCTET STRING hash }
-        // OCTET STRING 封装 hash
-        QByteArray hashOctetString;
-        hashOctetString.append('\x04');
-        hashOctetString.append(static_cast<char>(sha256Len));
-        hashOctetString.append(reinterpret_cast<const char*>(sha256Hash), static_cast<int>(sha256Len));
+        // 构建 PKCS#1 v1.5 DigestInfo（使用与 sign 方法和 Java 端相同的硬编码前缀）
+        // DigestInfo ::= SEQUENCE { AlgorithmIdentifier { OID sha256, NULL }, OCTET STRING hash }
+        static const unsigned char SHA256_DIGEST_INFO_PREFIX[] = {
+            0x30, 0x31,                                     // SEQUENCE (49 bytes)
+            0x30, 0x0D,                                     // SEQUENCE (13 bytes) - AlgorithmIdentifier
+            0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65,      // OID 2.16.840.1.101.3.4.2.1 (SHA-256)
+            0x03, 0x04, 0x02, 0x01,
+            0x05, 0x00,                                     // NULL
+            0x04, 0x20                                      // OCTET STRING (32 bytes)
+        };
 
-        QByteArray digestInfoContent;
-        digestInfoContent.append(reinterpret_cast<const char*>(algDer), algDerLen);
-        digestInfoContent.append(hashOctetString);
-        OPENSSL_free(algDer);
-
-        // SEQUENCE 封装
         QByteArray digestInfo;
-        digestInfo.append('\x30');
-        digestInfo.append(derEncodeLength(digestInfoContent.size()));
-        digestInfo.append(digestInfoContent);
+        digestInfo.append(reinterpret_cast<const char*>(SHA256_DIGEST_INFO_PREFIX),
+                         sizeof(SHA256_DIGEST_INFO_PREFIX));
+        digestInfo.append(digest);
+
+        qDebug() << "[generateCsr] RSA DigestInfo length:" << digestInfo.size();
 
         // RSA 硬件签名
-        QByteArray rsaSig(512, 0);  // 最大 4096 位
-        skf::ULONG rsaSigLen = static_cast<skf::ULONG>(rsaSig.size());
+        // 第一次：获取签名长度
+        skf::ULONG rsaSigLen = 0;
         skf::ULONG ret = lib_->RSASignData(containerResult.value(),
+            reinterpret_cast<skf::BYTE*>(digestInfo.data()),
+            static_cast<skf::ULONG>(digestInfo.size()),
+            nullptr, &rsaSigLen);
+        if (ret != skf::SAR_OK) {
+            qWarning() << "[generateCsr] RSASignData get length failed, ret:" << QString::number(ret, 16);
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_RSASignData(getLen)"));
+        }
+        if (rsaSigLen == 0) {
+            qWarning() << "[generateCsr] RSASignData returned zero length";
+            closeContainerHandle(devName, appName, containerName);
+            return Result<QByteArray>::err(Error(Error::Fail, "RSASignData returned zero length", "generateCsr"));
+        }
+        qDebug() << "[generateCsr] RSA expected sig length:" << rsaSigLen;
+
+        // 第二次：真正签名
+        QByteArray rsaSig(static_cast<int>(rsaSigLen), 0);
+        ret = lib_->RSASignData(containerResult.value(),
             reinterpret_cast<skf::BYTE*>(digestInfo.data()),
             static_cast<skf::ULONG>(digestInfo.size()),
             reinterpret_cast<skf::BYTE*>(rsaSig.data()), &rsaSigLen);
         if (ret != skf::SAR_OK) {
+            qWarning() << "[generateCsr] RSASignData sign failed, ret:" << QString::number(ret, 16);
             closeContainerHandle(devName, appName, containerName);
-            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_RSASignData"));
+            return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_RSASignData(sign)"));
         }
         rsaSig.resize(static_cast<int>(rsaSigLen));
         signatureValue = rsaSig;
+        qDebug() << "[generateCsr] RSA signature length:" << signatureValue.size();
+        qDebug() << "[generateCsr] RSA signature(hex):" << signatureValue.toHex();
+
+        qDebug() << "[generateCsr] RSA signature length:" << signatureValue.size();
+
     }
 
     closeContainerHandle(devName, appName, containerName);
