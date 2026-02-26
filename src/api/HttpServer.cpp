@@ -32,6 +32,7 @@ Result<void> HttpServer::start(int port) {
     }
 
     tcpServer_ = new QTcpServer(this);
+    tcpServer_->setMaxPendingConnections(512);
 
     // 确保端口独占绑定，防止其他程序复用端口
     // 注意：在 macOS 上，QTcpServer 默认行为已经是独占的
