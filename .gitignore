@@ -139,3 +139,4 @@ Desktop.ini
 *.swp
 *.swo
 /.cache/
+/build-release-arm64/
