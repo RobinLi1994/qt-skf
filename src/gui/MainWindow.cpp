@@ -11,7 +11,6 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
-#include <QTimer>
 
 #ifdef Q_OS_WIN
 #include <windows.h>
@@ -97,16 +96,14 @@ MainWindow::MainWindow(QWidget* parent) : ElaWindow(parent) {
                 });
 #endif
 
-        // 有托盘时，关闭按钮隐藏到托盘
         setIsDefaultClosed(false);
         connect(this, &MainWindow::closeButtonClicked, this, [this]() {
-            hide();
-            // 修复 Windows：hide() 后延迟一个事件循环再重新注册托盘图标，
-            // 确保 Windows 消息泵已处理完 WM_HIDE，避免注册时句柄状态不稳定
 #ifdef Q_OS_WIN
-            QTimer::singleShot(0, this, [this]() {
-                if (systemTray_) systemTray_->reinstall();
-            });
+            // Windows：关闭按钮直接退出进程
+            QApplication::quit();
+#else
+            // macOS：隐藏到托盘，点击托盘图标可恢复
+            hide();
 #endif
         });
     } else {
@@ -124,10 +121,14 @@ void MainWindow::closeEvent(QCloseEvent* event) {
     // ElaWindow 通过 closeButtonClicked 信号处理关闭逻辑
     // 此处仅处理系统级关闭事件（如 Alt+F4 / macOS Cmd+Q）
     if (systemTray_ != nullptr) {
+#ifdef Q_OS_WIN
+        // Windows：Alt+F4 等系统关闭事件同样退出进程
+        event->accept();
+        QApplication::quit();
+#else
+        // macOS：隐藏到托盘
         hide();
         event->ignore();
-#ifdef Q_OS_WIN
-        systemTray_->reinstall();
 #endif
     } else {
         event->ignore();
