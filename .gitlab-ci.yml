@@ -104,6 +104,7 @@ package:windows-amd64:
     - windows
   variables:
     PKG_ARCH: "amd64"
+    OPENSSL_ROOT_DIR: 'C:\Qt\Tools\OpenSSLv3\Win_x64'
   cache:
     key: cmake-deps-windows-amd64-$CI_COMMIT_REF_SLUG
     paths:
