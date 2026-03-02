@@ -140,3 +140,4 @@ Desktop.ini
 *.swo
 /.cache/
 /build-release-arm64/
+/build-release/
