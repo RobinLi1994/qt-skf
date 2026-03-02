@@ -169,8 +169,13 @@ public:
     QString defaultRole() const;
 
     /**
+     * @brief 获取默认随机数长度
+     */
+    int defaultRandomLength() const;
+
+    /**
      * @brief 设置默认值
-     * @param key 键名 (appName, containerName, commonName, organization, unit, role)
+     * @param key 键名 (appName, containerName, commonName, organization, unit, role, randomLength)
      * @param value 值
      */
     void setDefault(const QString& key, const QString& value);
@@ -233,6 +238,7 @@ private:
     QString defaultOrganization_;
     QString defaultUnit_;
     QString defaultRole_;
+    int defaultRandomLength_ = 16;  // 默认随机数长度
 };
 
 }  // namespace wekey

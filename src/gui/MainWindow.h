@@ -7,36 +7,34 @@
 
 #pragma once
 
-#include <QListWidget>
-#include <QMainWindow>
-#include <QStackedWidget>
-#include <QStatusBar>
+#include <ElaWindow.h>
+
+class ElaContentDialog;
 
 namespace wekey {
 
 class SystemTray;
 
-class MainWindow : public QMainWindow {
+class MainWindow : public ElaWindow {
     Q_OBJECT
 
 public:
     explicit MainWindow(QWidget* parent = nullptr);
     ~MainWindow() override = default;
 
-    QListWidget* navList() const;
-    QStackedWidget* contentStack() const;
-
 protected:
     void closeEvent(QCloseEvent* event) override;
+#ifdef Q_OS_WIN
+    bool nativeEvent(const QByteArray& eventType, void* message, qintptr* result) override;
+#endif
 
 private:
-    void setupUi();
     void setupNavigation();
-    void setupStatusBar();
+    /// @brief 将窗口显示并带到前台（跨平台）
+    void showWindow();
 
-    QListWidget* navList_ = nullptr;
-    QStackedWidget* contentStack_ = nullptr;
     SystemTray* systemTray_ = nullptr;
+    ElaContentDialog* closeDialog_ = nullptr;
 };
 
 }  // namespace wekey

@@ -4,6 +4,10 @@
  */
 
 #include <QMessageBox>
+#include <QTimer>
+
+#include <ElaApplication.h>
+#include <ElaMessageBar.h>
 
 #include "api/ApiRouter.h"
 #include "api/HttpServer.h"
@@ -18,6 +22,9 @@ using namespace wekey;
 int main(int argc, char* argv[]) {
     Application app(argc, argv);
 
+    // 初始化 ElaWidgetTools 主题引擎
+    eApp->init();
+
     if (!app.initialize()) {
         QMessageBox::critical(nullptr, "错误", "应用程序初始化失败");
         return 1;
@@ -29,6 +36,10 @@ int main(int argc, char* argv[]) {
     }
 
     LOG_INFO("wekey-skf 启动");
+
+    // 创建并显示主窗口
+    MainWindow mainWindow;
+    mainWindow.show();
 
     // 启动 HTTP API 服务器
     auto* publicHandlers = new api::PublicHandlers(&app);
@@ -44,17 +55,36 @@ int main(int argc, char* argv[]) {
     if (port == 0) port = 9001;
 
     auto result = httpServer->start(port);
+    MainWindow* mainWindowPtr = &mainWindow;
+
     if (result.isOk()) {
         LOG_INFO(QString("HTTP API 已启动: :%1").arg(port));
+        ElaMessageBar::success(ElaMessageBarType::TopRight, "HTTP API 已启动",
+            QString("监听端口: %1").arg(port), 3000, mainWindowPtr);
+
+        // 定期检查 HTTP 服务器状态，防止端口被其他程序占用
+        auto* statusChecker = new QTimer(&app);
+        QObject::connect(statusChecker, &QTimer::timeout, [httpServer, mainWindowPtr, port]() {
+            static bool wasListening = true;
+            if (wasListening && !httpServer->isListening()) {
+                wasListening = false;
+                LOG_ERROR(QString("HTTP API 已停止监听端口 %1，可能被其他程序占用").arg(port));
+                ElaMessageBar::error(ElaMessageBarType::TopRight, "HTTP API 异常",
+                    QString("端口 %1 已被其他程序占用，API 功能已失效").arg(port),
+                    10000, mainWindowPtr);
+            }
+        });
+        // 每 30 秒检查一次
+        statusChecker->start(30000);
     } else {
         LOG_ERROR(QString("HTTP API 启动失败: %1").arg(result.error().message()));
+        ElaMessageBar::error(ElaMessageBarType::TopRight, "HTTP API 启动失败",
+            QString("端口 %1 可能已被占用，API 功能将不可用。\n%2")
+                .arg(port)
+                .arg(result.error().message()), 8000, mainWindowPtr);
     }
 
     QObject::connect(publicHandlers, &api::PublicHandlers::exitRequested, &app, &QApplication::quit);
-
-    // 创建并显示主窗口
-    MainWindow mainWindow;
-    mainWindow.show();
 
     int exitCode = app.exec();
 

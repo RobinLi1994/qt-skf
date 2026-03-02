@@ -42,9 +42,10 @@ public:
      * @brief 注册插件
      * @param name 插件名称
      * @param libPath SKF 库路径
+     * @param emitSignals 是否发出信号（默认 true）
      * @return 操作结果
      */
-    Result<void> registerPlugin(const QString& name, const QString& libPath);
+    Result<void> registerPlugin(const QString& name, const QString& libPath, bool emitSignals = true);
 
     /**
      * @brief 注册已有插件实例（用于测试注入）
@@ -57,9 +58,10 @@ public:
     /**
      * @brief 卸载插件
      * @param name 插件名称
+     * @param emitSignals 是否发出信号（默认 true）
      * @return 操作结果
      */
-    Result<void> unregisterPlugin(const QString& name);
+    Result<void> unregisterPlugin(const QString& name, bool emitSignals = true);
 
     /**
      * @brief 获取插件实例
@@ -90,9 +92,10 @@ public:
     /**
      * @brief 设置激活插件
      * @param name 插件名称
+     * @param emitSignals 是否发出信号（默认 true）
      * @return 操作结果
      */
-    Result<void> setActivePlugin(const QString& name);
+    Result<void> setActivePlugin(const QString& name, bool emitSignals = true);
 
     /**
      * @brief 列出所有已注册插件名称

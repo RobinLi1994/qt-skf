@@ -92,11 +92,6 @@ private:
      */
     void loadPlugins();
 
-    /**
-     * @brief 注册内置 SKF 模块
-     * @return 模块路径，未找到返回空字符串
-     */
-    QString registerBuiltinModule();
 
     std::unique_ptr<QLockFile> lockFile_;
     bool isPrimary_{false};

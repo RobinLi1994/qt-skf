@@ -10,6 +10,7 @@
 #include <QMap>
 #include <QMutex>
 #include <QObject>
+#include <QSet>
 #include <QString>
 #include <memory>
 
@@ -18,6 +19,16 @@
 #include "plugin/interface/IDriverPlugin.h"
 
 namespace wekey {
+
+/**
+ * @brief 登录凭据信息
+ *
+ * 缓存已登录应用的 PIN 和角色，用于后续操作（如创建容器）时重新验证
+ */
+struct LoginInfo {
+    QString pin;   ///< 登录 PIN 码
+    QString role;  ///< 登录角色（"admin" 或 "user"）
+};
 
 /**
  * @brief 句柄信息结构
@@ -82,7 +93,10 @@ public:
                            const QString& newPin) override;
     Result<void> unlockPin(const QString& devName, const QString& appName, const QString& adminPin,
                            const QString& newUserPin, const QVariantMap& args) override;
-    Result<int> getRetryCount(const QString& devName, const QString& appName, const QString& role) override;
+    Result<int> getRetryCount(const QString& devName, const QString& appName,
+                              const QString& role, const QString& pin) override;
+    Result<PinInfo> getPinInfo(const QString& devName, const QString& appName,
+                               const QString& role) override;
 
     //--- 容器管理 (3 个方法) ---
 
@@ -92,15 +106,20 @@ public:
     Result<void> deleteContainer(const QString& devName, const QString& appName,
                                  const QString& containerName) override;
 
-    //--- 密钥操作 (1 个方法) ---
+    //--- 密钥操作 (2 个方法) ---
 
     Result<QByteArray> generateKeyPair(const QString& devName, const QString& appName, const QString& containerName,
                                        const QString& keyType) override;
+    Result<QByteArray> generateCsr(const QString& devName, const QString& appName, const QString& containerName,
+                                    const QVariantMap& args) override;
 
-    //--- 证书管理 (3 个方法) ---
+    //--- 证书管理 (4 个方法) ---
 
     Result<void> importCert(const QString& devName, const QString& appName, const QString& containerName,
                             const QByteArray& certData, bool isSignCert) override;
+    Result<void> importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
+                               const QByteArray& sigCert, const QByteArray& encCert,
+                               const QByteArray& encPrivate, bool nonGM) override;
     Result<QByteArray> exportCert(const QString& devName, const QString& appName, const QString& containerName,
                                   bool isSignCert) override;
     Result<CertInfo> getCertInfo(const QString& devName, const QString& appName, const QString& containerName,
@@ -109,16 +128,16 @@ public:
     //--- 签名验签 (2 个方法) ---
 
     Result<QByteArray> sign(const QString& devName, const QString& appName, const QString& containerName,
-                            const QByteArray& data, const QString& algorithm) override;
+                            const QByteArray& data) override;
     Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
-                        const QByteArray& data, const QByteArray& signature, const QString& algorithm) override;
+                        const QByteArray& data, const QByteArray& signature) override;
 
     //--- 文件操作 (4 个方法) ---
 
     Result<QStringList> enumFiles(const QString& devName, const QString& appName) override;
     Result<QByteArray> readFile(const QString& devName, const QString& appName, const QString& fileName) override;
     Result<void> writeFile(const QString& devName, const QString& appName, const QString& fileName,
-                           const QByteArray& data) override;
+                           const QByteArray& data, int readRights = 0xFF, int writeRights = 0x01) override;
     Result<void> deleteFile(const QString& devName, const QString& appName, const QString& fileName) override;
 
     //--- 其他 (1 个方法) ---
@@ -138,6 +157,14 @@ private:
      * @param devName 设备名称
      */
     void closeDevice(const QString& devName);
+
+    /**
+     * @brief 执行设备认证
+     * @param devHandle 设备句柄
+     * @param authPin 认证 PIN（默认 "1234567812345678"）
+     * @return 认证结果
+     */
+    Result<void> performDeviceAuth(skf::DEVHANDLE devHandle, const QString& authPin = "1234567812345678");
 
     /**
      * @brief 打开应用
@@ -189,8 +216,29 @@ private:
      */
     QStringList parseNameList(const char* buffer, size_t size) const;
 
+    /**
+     * @brief 解析后的证书信息结构
+     */
+    struct ParsedCertInfo {
+        QString subjectDn;     ///< 主题 DN
+        QString commonName;    ///< 通用名称
+        QString issuerDn;      ///< 颁发者 DN
+        QString serialNumber;  ///< 序列号
+        QDateTime notBefore;   ///< 有效期开始
+        QDateTime notAfter;    ///< 有效期结束
+    };
+
+    /**
+     * @brief 解析 DER 格式的 X.509 证书
+     * @param certData 证书数据
+     * @return 解析结果
+     */
+    Result<ParsedCertInfo> parseDerCertificate(const QByteArray& certData) const;
+
     std::unique_ptr<SkfLibrary> lib_;  ///< SKF 库实例
     QMap<QString, HandleInfo> handles_;  ///< 句柄映射表
+    QMap<QString, LoginInfo> loginCache_;  ///< 登录凭据缓存，key = "devName/appName"
+    QMap<QString, DeviceInfo> devInfoCache_;  ///< 设备信息缓存，key = deviceName
     mutable QMutex mutex_;  ///< 线程安全互斥锁
 };
 

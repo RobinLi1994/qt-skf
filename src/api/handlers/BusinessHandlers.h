@@ -19,11 +19,11 @@ class BusinessHandlers {
 public:
     static HttpResponse handleEnumDev(const HttpRequest& request);
     static HttpResponse handleLogin(const HttpRequest& request);
+    static HttpResponse handleLogout(const HttpRequest& request);
     static HttpResponse handleGenCsr(const HttpRequest& request);
     static HttpResponse handleImportCert(const HttpRequest& request);
     static HttpResponse handleExportCert(const HttpRequest& request);
     static HttpResponse handleSign(const HttpRequest& request);
-    static HttpResponse handleVerify(const HttpRequest& request);
     static HttpResponse handleRandom(const HttpRequest& request);
 };
 

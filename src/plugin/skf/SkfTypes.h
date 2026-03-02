@@ -33,7 +33,7 @@ using DEVHANDLE = void*;      ///< 设备句柄
 using HAPPLICATION = void*;   ///< 应用句柄
 using HCONTAINER = void*;     ///< 容器句柄
 
-//=== 常量定义 ===
+///=== 常量定义 ===
 
 constexpr int MAX_IV_LEN = 32;           ///< 最大 IV 长度
 
@@ -107,6 +107,31 @@ struct BLOCKCIPHERPARAM {
 };
 
 /**
+ * @brief ECC 密文结构
+ */
+struct ECCCIPHERBLOB {
+    BYTE xCoordinate[64];   ///< X 坐标
+    BYTE yCoordinate[64];   ///< Y 坐标
+    BYTE hash[32];          ///< 哈希值
+    ULONG cipherLen;        ///< 密文长度
+    BYTE cipherData[1];     ///< 密文数据（变长，实际长度由 cipherLen 决定）
+};
+
+/**
+ * @brief ECC 加密私钥信封结构 (GMT-0016)
+ *
+ * 用于 SKF_ImportECCKeyPair，包含加密的私钥、加密公钥和对称密钥密文
+ */
+struct ENVELOPEDKEYBLOB {
+    ULONG version;                  ///< 版本号（固定为 1）
+    ULONG ulSymAlgId;               ///< 对称算法标识（如 SGD_SM4_ECB）
+    ULONG ulBits;                   ///< 密钥位长度（如 256）
+    BYTE cbEncryptedPriKey[64];     ///< 加密的私钥密文
+    ECCPUBLICKEYBLOB pubKey;        ///< 加密公钥
+    ECCCIPHERBLOB eccCipherBlob;    ///< 对称密钥密文
+};
+
+/**
  * @brief 文件属性
  */
 struct FILEATTRIBUTE {
@@ -127,6 +152,8 @@ constexpr ULONG SGD_SM2_1 = 0x00020100;    ///< SM2-1 签名
 constexpr ULONG SGD_SM2_2 = 0x00020200;    ///< SM2-2 密钥交换
 constexpr ULONG SGD_SM2_3 = 0x00020400;    ///< SM2-3 加密
 constexpr ULONG SGD_SM3 = 0x00000001;      ///< SM3 哈希
+constexpr ULONG SGD_SHA1 = 0x00000002;     ///< SHA-1 哈希
+constexpr ULONG SGD_SHA256 = 0x00000004;   ///< SHA-256 哈希
 
 //=== 调用约定 ===
 

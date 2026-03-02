@@ -132,9 +132,21 @@ public:
      * @param devName 设备名称
      * @param appName 应用名称
      * @param role 角色
+     * @param pin PIN码（用于验证并获取剩余次数）
      * @return 剩余重试次数
      */
-    virtual Result<int> getRetryCount(const QString& devName, const QString& appName, const QString& role) = 0;
+    virtual Result<int> getRetryCount(const QString& devName, const QString& appName,
+                                      const QString& role, const QString& pin) = 0;
+
+    /**
+     * @brief 获取 PIN 信息（对应 SKF 7.2.5 SKF_GetPINInfo）
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param role 角色（"admin" 或 "user"）
+     * @return PIN 信息（最大重试次数、剩余重试次数、是否默认PIN）
+     */
+    virtual Result<PinInfo> getPinInfo(const QString& devName, const QString& appName,
+                                       const QString& role) = 0;
 
     //=== 容器管理 ===
 
@@ -177,6 +189,23 @@ public:
     virtual Result<QByteArray> generateKeyPair(const QString& devName, const QString& appName,
                                                const QString& containerName, const QString& keyType) = 0;
 
+    /**
+     * @brief 生成证书签名请求 (CSR)
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param args 扩展参数：
+     *   - renewKey (bool): 是否重新生成密钥对，默认 false
+     *   - keyType (QString): 密钥类型（RSA/SM2），默认 SM2
+     *   - keySize (int): RSA 密钥长度（2048/3072/4096），默认 2048
+     *   - cname (QString): 通用名称 (Common Name)
+     *   - org (QString): 组织名称 (Organization)
+     *   - unit (QString): 组织单位 (Organizational Unit)
+     * @return DER 编码的 CSR 数据
+     */
+    virtual Result<QByteArray> generateCsr(const QString& devName, const QString& appName,
+                                            const QString& containerName, const QVariantMap& args) = 0;
+
     //=== 证书管理 ===
 
     /**
@@ -190,6 +219,25 @@ public:
      */
     virtual Result<void> importCert(const QString& devName, const QString& appName, const QString& containerName,
                                     const QByteArray& certData, bool isSignCert) = 0;
+
+    /**
+     * @brief 统一导入证书和密钥（对应 Go 的 ImportCert）
+     *
+     * 在单个设备/容器会话中完成签名证书、加密证书、加密私钥的导入。
+     * 会自动检测容器密钥类型来决定私钥导入方式（RSA/SM2）。
+     *
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param sigCert 签名证书 DER 数据（可为空）
+     * @param encCert 加密证书 DER 数据（可为空）
+     * @param encPrivate 加密私钥数据（可为空）
+     * @param nonGM 是否非国密（会与容器类型取或）
+     * @return 操作结果
+     */
+    virtual Result<void> importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
+                                       const QByteArray& sigCert, const QByteArray& encCert,
+                                       const QByteArray& encPrivate, bool nonGM) = 0;
 
     /**
      * @brief 导出证书
@@ -225,7 +273,7 @@ public:
      * @return 签名值
      */
     virtual Result<QByteArray> sign(const QString& devName, const QString& appName, const QString& containerName,
-                                    const QByteArray& data, const QString& algorithm) = 0;
+                                    const QByteArray& data) = 0;
 
     /**
      * @brief 验证签名
@@ -238,7 +286,7 @@ public:
      * @return 验证结果
      */
     virtual Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
-                                const QByteArray& data, const QByteArray& signature, const QString& algorithm) = 0;
+                                const QByteArray& data, const QByteArray& signature) = 0;
 
     //=== 文件操作 ===
 
@@ -260,15 +308,25 @@ public:
     virtual Result<QByteArray> readFile(const QString& devName, const QString& appName, const QString& fileName) = 0;
 
     /**
-     * @brief 写入文件
+     * @brief 写入文件（先创建文件再写入数据）
+     *
+     * 若文件不存在则先调用 SKF_CreateFile 创建，再调用 SKF_WriteFile 写入数据。
+     * 权限值对应 SKF 规范：
+     *   - SECURE_NEVER_ACCOUNT  = 0x00000000 不允许
+     *   - SECURE_ADM_ACCOUNT    = 0x00000001 管理员权限
+     *   - SECURE_USER_ACCOUNT   = 0x00000010 用户权限
+     *   - SECURE_ANYONE_ACCOUNT = 0x000000FF 任何人
+     *
      * @param devName 设备名称
      * @param appName 应用名称
      * @param fileName 文件名
      * @param data 文件数据
+     * @param readRights 读权限，默认 0xFF（任何人可读）
+     * @param writeRights 写权限，默认 0x01（仅管理员可写）
      * @return 操作结果
      */
     virtual Result<void> writeFile(const QString& devName, const QString& appName, const QString& fileName,
-                                   const QByteArray& data) = 0;
+                                   const QByteArray& data, int readRights = 0xFF, int writeRights = 0x01) = 0;
 
     /**
      * @brief 删除文件

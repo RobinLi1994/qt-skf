@@ -49,6 +49,7 @@ void SkfLibrary::loadSymbols() {
     VerifyPIN = loadSymbol<skf::PFN_SKF_VerifyPIN>("SKF_VerifyPIN");
     ChangePIN = loadSymbol<skf::PFN_SKF_ChangePIN>("SKF_ChangePIN");
     UnblockPIN = loadSymbol<skf::PFN_SKF_UnblockPIN>("SKF_UnblockPIN");
+    GetPINInfo = loadSymbol<skf::PFN_SKF_GetPINInfo>("SKF_GetPINInfo");
 
     // 容器管理函数 (6 个)
     EnumContainer = loadSymbol<skf::PFN_SKF_EnumContainer>("SKF_EnumContainer");
@@ -58,19 +59,34 @@ void SkfLibrary::loadSymbols() {
     CloseContainer = loadSymbol<skf::PFN_SKF_CloseContainer>("SKF_CloseContainer");
     GetContainerType = loadSymbol<skf::PFN_SKF_GetContainerType>("SKF_GetContainerType");
 
-    // 密钥操作函数 (4 个)
+    // 密钥操作函数 (6 个)
+    ExportPublicKey = loadSymbol<skf::PFN_SKF_ExportPublicKey>("SKF_ExportPublicKey");
     GenECCKeyPair = loadSymbol<skf::PFN_SKF_GenECCKeyPair>("SKF_GenECCKeyPair");
     ImportECCKeyPair = loadSymbol<skf::PFN_SKF_ImportECCKeyPair>("SKF_ImportECCKeyPair");
+    ImportRSAKeyPair = loadSymbol<skf::PFN_SKF_ImportRSAKeyPair>("SKF_ImportRSAKeyPair");
     GenRSAKeyPair = loadSymbol<skf::PFN_SKF_GenRSAKeyPair>("SKF_GenRSAKeyPair");
     GenRandom = loadSymbol<skf::PFN_SKF_GenRandom>("SKF_GenRandom");
+
+    // 对称加密函数 (3 个)
+    SetSymmKey = loadSymbol<skf::PFN_SKF_SetSymmKey>("SKF_SetSymmKey");
+    EncryptInit = loadSymbol<skf::PFN_SKF_EncryptInit>("SKF_EncryptInit");
+    Encrypt = loadSymbol<skf::PFN_SKF_Encrypt>("SKF_Encrypt");
 
     // 证书操作函数 (2 个)
     ImportCertificate = loadSymbol<skf::PFN_SKF_ImportCertificate>("SKF_ImportCertificate");
     ExportCertificate = loadSymbol<skf::PFN_SKF_ExportCertificate>("SKF_ExportCertificate");
 
-    // 签名验签函数 (2 个)
+    // 哈希函数 (4 个)
+    DigestInit = loadSymbol<skf::PFN_SKF_DigestInit>("SKF_DigestInit");
+    Digest = loadSymbol<skf::PFN_SKF_Digest>("SKF_Digest");
+    DigestUpdate = loadSymbol<skf::PFN_SKF_DigestUpdate>("SKF_DigestUpdate");
+    DigestFinal = loadSymbol<skf::PFN_SKF_DigestFinal>("SKF_DigestFinal");
+
+    // 签名验签函数 (4 个)
     ECCSignData = loadSymbol<skf::PFN_SKF_ECCSignData>("SKF_ECCSignData");
     ECCVerify = loadSymbol<skf::PFN_SKF_ECCVerify>("SKF_ECCVerify");
+    RSASignData = loadSymbol<skf::PFN_SKF_RSASignData>("SKF_RSASignData");
+    RSAVerify = loadSymbol<skf::PFN_SKF_RSAVerify>("SKF_RSAVerify");
 
     // 文件操作函数 (5 个)
     CreateFile = loadSymbol<skf::PFN_SKF_CreateFile>("SKF_CreateFile");

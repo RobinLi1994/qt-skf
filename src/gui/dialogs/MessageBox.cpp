@@ -5,24 +5,24 @@
 
 #include "MessageBox.h"
 
-#include <QMessageBox>
+#include <ElaMessageBar.h>
 
 #include "config/Config.h"
 
 namespace wekey {
 
 void MessageBox::info(QWidget* parent, const QString& title, const QString& message) {
-    QMessageBox::information(parent, title, message);
+    ElaMessageBar::success(ElaMessageBarType::TopRight, title, message, 3000, parent);
 }
 
 void MessageBox::error(QWidget* parent, const QString& title, const Error& err) {
     bool detailed = Config::instance().errorMode() == "detailed";
     QString message = err.toString(detailed);
-    QMessageBox::warning(parent, title, message);
+    ElaMessageBar::error(ElaMessageBarType::TopRight, title, message, 5000, parent);
 }
 
 void MessageBox::error(QWidget* parent, const QString& title, const QString& message) {
-    QMessageBox::warning(parent, title, message);
+    ElaMessageBar::error(ElaMessageBarType::TopRight, title, message, 5000, parent);
 }
 
 }  // namespace wekey

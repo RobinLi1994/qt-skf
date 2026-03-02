@@ -78,20 +78,19 @@ QJsonArray containerInfoListToJson(const QList<ContainerInfo>& containers) {
 
 QJsonObject certInfoToJson(const CertInfo& info) {
     QJsonObject obj;
-    obj["subject"] = info.subject;
-    obj["issuer"] = info.issuer;
+    obj["subjectDn"] = info.subjectDn;
+    obj["commonName"] = info.commonName;
+    obj["issuerDn"] = info.issuerDn;
     obj["serialNumber"] = info.serialNumber;
-    obj["notBefore"] = info.notBefore.toString(Qt::ISODate);
-    obj["notAfter"] = info.notAfter.toString(Qt::ISODate);
-    obj["algorithm"] = info.algorithm;
-    obj["isSignCert"] = info.isSignCert;
+    obj["certType"] = info.certType;
+    obj["pubKeyHash"] = info.pubKeyHash;
+    obj["cert"] = info.cert;
 
-    // rawData 转换为 base64 字符串
-    if (!info.rawData.isEmpty()) {
-        obj["rawData"] = QString::fromLatin1(info.rawData.toBase64());
-    } else {
-        obj["rawData"] = QString();
-    }
+    // validity 数组 [开始时间, 结束时间]
+    QJsonArray validity;
+    validity.append(info.notBefore.toString("yyyy-MM-dd HH:mm:ss"));
+    validity.append(info.notAfter.toString("yyyy-MM-dd HH:mm:ss"));
+    obj["validity"] = validity;
 
     return obj;
 }

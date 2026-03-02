@@ -1,28 +1,27 @@
 /**
  * @file LoginDialog.cpp
  * @brief 登录对话框实现
+ *
+ * 使用 ElaWidgetTools 组件，QLabel+RichText 标签。
+ * 登录失败时通过 showError() 显示红色错误提示。
  */
 
 #include "LoginDialog.h"
 
 #include <QButtonGroup>
-#include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QHBoxLayout>
-#include <QPushButton>
 #include <QVBoxLayout>
+
+#include <ElaLineEdit.h>
+#include <ElaPushButton.h>
+#include <ElaRadioButton.h>
+
+#include "gui/UiHelper.h"
 
 namespace wekey {
 
-LoginDialog::LoginDialog(QWidget* parent) : QDialog(parent) { setupUi(); }
-
-QLineEdit* LoginDialog::pinEdit() const { return pinEdit_; }
-QRadioButton* LoginDialog::userRadio() const { return userRadio_; }
-QRadioButton* LoginDialog::adminRadio() const { return adminRadio_; }
-QLabel* LoginDialog::retryLabel() const { return retryLabel_; }
-
-void LoginDialog::setRetryCount(int count) {
-    retryLabel_->setText(QString("剩余尝试次数: %1").arg(count));
+LoginDialog::LoginDialog(QWidget* parent) : QDialog(parent) {
+    setupUi();
 }
 
 QString LoginDialog::pin() const { return pinEdit_->text(); }
@@ -31,17 +30,48 @@ QString LoginDialog::role() const {
     return userRadio_->isChecked() ? "user" : "admin";
 }
 
+void LoginDialog::validate() {
+    okButton_->setEnabled(!pinEdit_->text().isEmpty());
+}
+
 void LoginDialog::setupUi() {
     setWindowTitle("登录应用");
-    setMinimumWidth(300);
+    resize(420, 0);
+    UiHelper::styleDialog(this);
 
-    auto* layout = new QVBoxLayout(this);
+    auto* mainLayout = new QVBoxLayout(this);
+    mainLayout->setContentsMargins(24, 24, 24, 24);
+    mainLayout->setSpacing(4);
 
-    auto* formLayout = new QFormLayout;
+    // ---- PIN码（必填）----
+    auto* pinLabel = new QLabel(this);
+    pinLabel->setTextFormat(Qt::RichText);
+    pinLabel->setText(
+        "<span style='color:#ff4d4f; font-size:14px;'>* </span>"
+        "<span style='color:#000000; font-size:14px;'>PIN码</span>");
+    mainLayout->addWidget(pinLabel);
+
+    pinEdit_ = new ElaLineEdit(this);
+    UiHelper::styleLineEdit(pinEdit_);
+    pinEdit_->setEchoMode(QLineEdit::Password);
+    pinEdit_->setPlaceholderText("请输入应用PIN码");
+    connect(pinEdit_, &ElaLineEdit::textChanged, this, &LoginDialog::validate);
+    mainLayout->addWidget(pinEdit_);
+    mainLayout->addSpacing(12);
+
+    // ---- 角色选择（必填）----
+    auto* roleLabel = new QLabel(this);
+    roleLabel->setTextFormat(Qt::RichText);
+    roleLabel->setText(
+        "<span style='color:#ff4d4f; font-size:14px;'>* </span>"
+        "<span style='color:#000000; font-size:14px;'>角色</span>");
+    mainLayout->addWidget(roleLabel);
 
     auto* roleLayout = new QHBoxLayout;
-    userRadio_ = new QRadioButton("用户");
-    adminRadio_ = new QRadioButton("管理员");
+    roleLayout->setContentsMargins(0, 0, 0, 0);
+    roleLayout->setSpacing(16);
+    userRadio_ = new ElaRadioButton("用户", this);
+    adminRadio_ = new ElaRadioButton("管理员", this);
     auto* roleGroup = new QButtonGroup(this);
     roleGroup->addButton(userRadio_);
     roleGroup->addButton(adminRadio_);
@@ -49,25 +79,26 @@ void LoginDialog::setupUi() {
     roleLayout->addWidget(userRadio_);
     roleLayout->addWidget(adminRadio_);
     roleLayout->addStretch();
-    formLayout->addRow("角色:", roleLayout);
+    mainLayout->addLayout(roleLayout);
+    mainLayout->addSpacing(16);
 
-    pinEdit_ = new QLineEdit;
-    pinEdit_->setEchoMode(QLineEdit::Password);
-    pinEdit_->setPlaceholderText("请输入 PIN 码");
-    formLayout->addRow("PIN:", pinEdit_);
+    // ---- 分隔线 ----
+    mainLayout->addWidget(UiHelper::createDivider(this));
 
-    layout->addLayout(formLayout);
+    // ---- 按钮 ----
+    auto* btnLayout = new QHBoxLayout;
+    btnLayout->addStretch();
+    auto* cancelBtn = new ElaPushButton("取消", this);
+    UiHelper::styleDefaultButton(cancelBtn);
+    connect(cancelBtn, &ElaPushButton::clicked, this, &QDialog::reject);
+    btnLayout->addWidget(cancelBtn);
 
-    retryLabel_ = new QLabel;
-    retryLabel_->setStyleSheet("color: #666;");
-    layout->addWidget(retryLabel_);
-
-    auto* buttonBox = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    buttonBox->button(QDialogButtonBox::Ok)->setText("登录");
-    buttonBox->button(QDialogButtonBox::Cancel)->setText("取消");
-    connect(buttonBox, &QDialogButtonBox::accepted, this, &QDialog::accept);
-    connect(buttonBox, &QDialogButtonBox::rejected, this, &QDialog::reject);
-    layout->addWidget(buttonBox);
+    okButton_ = new ElaPushButton("确定", this);
+    UiHelper::stylePrimaryButton(okButton_);
+    okButton_->setEnabled(false);
+    connect(okButton_, &ElaPushButton::clicked, this, &QDialog::accept);
+    btnLayout->addWidget(okButton_);
+    mainLayout->addLayout(btnLayout);
 }
 
 }  // namespace wekey

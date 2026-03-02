@@ -25,7 +25,7 @@ public:
     DeviceService(const DeviceService&) = delete;
     DeviceService& operator=(const DeviceService&) = delete;
 
-    Result<QList<DeviceInfo>> enumDevices(bool login = false);
+    Result<QList<DeviceInfo>> enumDevices(bool login = false, bool emitSignals = true);
     Result<void> changeDeviceAuth(const QString& devName, const QString& oldPin, const QString& newPin);
     Result<void> setDeviceLabel(const QString& devName, const QString& label);
 

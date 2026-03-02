@@ -5,20 +5,21 @@
 
 #pragma once
 
-#include <QPushButton>
 #include <QTableWidget>
-#include <QWidget>
+
+#include <ElaScrollPage.h>
+#include <ElaPushButton.h>
 
 namespace wekey {
 
-class ModulePage : public QWidget {
+class ModulePage : public ElaScrollPage {
     Q_OBJECT
 
 public:
     explicit ModulePage(QWidget* parent = nullptr);
 
     QTableWidget* table() const;
-    QPushButton* addButton() const;
+    ElaPushButton* addButton() const;
 
     void refreshTable();
 
@@ -30,7 +31,7 @@ private:
     void onActivateModule(const QString& name);
 
     QTableWidget* table_ = nullptr;
-    QPushButton* addButton_ = nullptr;
+    ElaPushButton* addButton_ = nullptr;
 };
 
 }  // namespace wekey

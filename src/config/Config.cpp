@@ -140,6 +140,10 @@ QString Config::defaultRole() const {
     return defaultRole_;
 }
 
+int Config::defaultRandomLength() const {
+    return defaultRandomLength_;
+}
+
 void Config::setDefault(const QString& key, const QString& value) {
     if (key == "appName") {
         defaultAppName_ = value;
@@ -153,6 +157,8 @@ void Config::setDefault(const QString& key, const QString& value) {
         defaultUnit_ = value;
     } else if (key == "role") {
         defaultRole_ = value;
+    } else if (key == "randomLength") {
+        defaultRandomLength_ = value.toInt();
     }
 }
 

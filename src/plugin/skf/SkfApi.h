@@ -207,6 +207,18 @@ using PFN_SKF_ChangePIN = ULONG(SKF_API*)(HAPPLICATION hApplication, ULONG ulPIN
 using PFN_SKF_UnblockPIN = ULONG(SKF_API*)(HAPPLICATION hApplication, LPCSTR szAdminPIN, LPCSTR szNewUserPIN,
                                            PULONG pulRetryCount);
 
+/**
+ * @brief 获取 PIN 信息 (7.2.5)
+ * @param hApplication 应用句柄
+ * @param ulPINType PIN 类型（0=管理员，1=用户）
+ * @param pulMaxRetryCount [OUT] 最大重试次数
+ * @param pulRemainRetryCount [OUT] 当前剩余重试次数，为0时表示已锁定
+ * @param pbDefaultPin [OUT] 是否为出厂默认 PIN 码
+ */
+using PFN_SKF_GetPINInfo = ULONG(SKF_API*)(HAPPLICATION hApplication, ULONG ulPINType,
+                                           PULONG pulMaxRetryCount, PULONG pulRemainRetryCount,
+                                           BOOL* pbDefaultPin);
+
 //=== 容器管理函数指针类型 ===
 
 /**
@@ -258,6 +270,15 @@ using PFN_SKF_GetContainerType = ULONG(SKF_API*)(HCONTAINER hContainer, PULONG p
 //=== 密钥操作函数指针类型 ===
 
 /**
+ * @brief 导出公钥
+ * @param hContainer 容器句柄
+ * @param bSignFlag TRUE=签名公钥，FALSE=加密公钥
+ * @param pbBlob 公钥数据
+ * @param pulBlobLen 公钥长度
+ */
+using PFN_SKF_ExportPublicKey = ULONG(SKF_API*)(HCONTAINER hContainer, BOOL bSignFlag, BYTE* pbBlob, PULONG pulBlobLen);
+
+/**
  * @brief 生成 ECC 密钥对
  * @param hContainer 容器句柄
  * @param ulAlgId 算法标识
@@ -266,12 +287,24 @@ using PFN_SKF_GetContainerType = ULONG(SKF_API*)(HCONTAINER hContainer, PULONG p
 using PFN_SKF_GenECCKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ULONG ulAlgId, ECCPUBLICKEYBLOB* pBlob);
 
 /**
- * @brief 导入 ECC 公钥
+ * @brief 导入 ECC 加密密钥对（信封格式）
  * @param hContainer 容器句柄
- * @param pBlob 公钥数据
- * @param phKey 返回密钥句柄
+ * @param pEnvelopedKeyBlob 加密密钥信封数据（GMT-0016 ENVELOPEDKEYBLOB）
  */
-using PFN_SKF_ImportECCKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ECCPUBLICKEYBLOB* pBlob, void** phKey);
+using PFN_SKF_ImportECCKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ENVELOPEDKEYBLOB* pEnvelopedKeyBlob);
+
+/**
+ * @brief 导入 RSA 加密密钥对
+ * @param hContainer 容器句柄
+ * @param ulSymAlgId 对称算法标识
+ * @param pbWrappedKey 被加密的对称密钥
+ * @param ulWrappedKeyLen 对称密钥长度
+ * @param pbEncryptedData 被加密的私钥数据
+ * @param ulEncryptedDataLen 私钥数据长度
+ */
+using PFN_SKF_ImportRSAKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ULONG ulSymAlgId,
+                                                  BYTE* pbWrappedKey, ULONG ulWrappedKeyLen,
+                                                  BYTE* pbEncryptedData, ULONG ulEncryptedDataLen);
 
 /**
  * @brief 生成 RSA 密钥对
@@ -288,6 +321,37 @@ using PFN_SKF_GenRSAKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ULONG ulBit
  * @param ulRandomLen 随机数长度
  */
 using PFN_SKF_GenRandom = ULONG(SKF_API*)(DEVHANDLE hDev, BYTE* pbRandom, ULONG ulRandomLen);
+
+//=== 对称加密函数指针类型 ===
+
+using HANDLE = void*;  ///< 通用句柄
+
+/**
+ * @brief 设置对称密钥
+ * @param hDev 设备句柄
+ * @param pbKey 密钥数据
+ * @param ulAlgID 算法标识（如 SGD_SM4_ECB）
+ * @param phKey 返回密钥句柄
+ */
+using PFN_SKF_SetSymmKey = ULONG(SKF_API*)(DEVHANDLE hDev, BYTE* pbKey, ULONG ulAlgID, HANDLE* phKey);
+
+/**
+ * @brief 初始化加密
+ * @param hKey 密钥句柄
+ * @param encryptParam 加密参数（BLOCKCIPHERPARAM）
+ */
+using PFN_SKF_EncryptInit = ULONG(SKF_API*)(HANDLE hKey, BLOCKCIPHERPARAM encryptParam);
+
+/**
+ * @brief 对称加密
+ * @param hKey 密钥句柄
+ * @param pbData 明文数据
+ * @param ulDataLen 明文长度
+ * @param pbEncryptedData 密文缓冲区
+ * @param pulEncryptedLen 输入：缓冲区大小；输出：密文长度
+ */
+using PFN_SKF_Encrypt = ULONG(SKF_API*)(HANDLE hKey, BYTE* pbData, ULONG ulDataLen,
+                                         BYTE* pbEncryptedData, PULONG pulEncryptedLen);
 
 //=== 证书操作函数指针类型 ===
 
@@ -311,13 +375,54 @@ using PFN_SKF_ImportCertificate = ULONG(SKF_API*)(HCONTAINER hContainer, BOOL bS
 using PFN_SKF_ExportCertificate = ULONG(SKF_API*)(HCONTAINER hContainer, BOOL bSignFlag, BYTE* pbCert,
                                                   PULONG pulCertLen);
 
+//=== 哈希函数指针类型 ===
+
+/**
+ * @brief 初始化哈希计算
+ * @param hDev 设备句柄
+ * @param ulAlgID 算法标识 (SGD_SM3)
+ * @param pPubKey 公钥 (用于 SM2 预处理，可为 NULL)
+ * @param pucID 用户 ID (用于 SM2 预处理，可为 NULL)
+ * @param ulIDLen 用户 ID 长度
+ * @param phHash 返回哈希句柄
+ */
+using PFN_SKF_DigestInit = ULONG(SKF_API*)(DEVHANDLE hDev, ULONG ulAlgID, ECCPUBLICKEYBLOB* pPubKey,
+                                           BYTE* pucID, ULONG ulIDLen, HANDLE* phHash);
+
+/**
+ * @brief 哈希计算
+ * @param hHash 哈希句柄
+ * @param pbData 数据
+ * @param ulDataLen 数据长度
+ * @param pbHashData 哈希结果
+ * @param pulHashLen 哈希长度
+ */
+using PFN_SKF_Digest = ULONG(SKF_API*)(HANDLE hHash, BYTE* pbData, ULONG ulDataLen,
+                                        BYTE* pbHashData, PULONG pulHashLen);
+
+/**
+ * @brief 更新哈希数据
+ * @param hHash 哈希句柄
+ * @param pbData 数据
+ * @param ulDataLen 数据长度
+ */
+using PFN_SKF_DigestUpdate = ULONG(SKF_API*)(HANDLE hHash, BYTE* pbData, ULONG ulDataLen);
+
+/**
+ * @brief 完成哈希计算
+ * @param hHash 哈希句柄
+ * @param pbHashData 哈希结果
+ * @param pulHashLen 哈希长度
+ */
+using PFN_SKF_DigestFinal = ULONG(SKF_API*)(HANDLE hHash, BYTE* pbHashData, PULONG pulHashLen);
+
 //=== 签名验签函数指针类型 ===
 
 /**
  * @brief ECC 签名
  * @param hContainer 容器句柄
- * @param pbData 待签名数据
- * @param ulDataLen 数据长度
+ * @param pbData 待签名数据 (SM3 哈希值，32 字节)
+ * @param ulDataLen 数据长度 (应为 32)
  * @param pSignature 返回签名值
  */
 using PFN_SKF_ECCSignData = ULONG(SKF_API*)(HCONTAINER hContainer, BYTE* pbData, ULONG ulDataLen,
@@ -333,6 +438,30 @@ using PFN_SKF_ECCSignData = ULONG(SKF_API*)(HCONTAINER hContainer, BYTE* pbData,
  */
 using PFN_SKF_ECCVerify = ULONG(SKF_API*)(DEVHANDLE hDev, ECCPUBLICKEYBLOB* pPubKey, BYTE* pbData, ULONG ulDataLen,
                                           ECCSIGNATUREBLOB* pSignature);
+
+/**
+ * @brief RSA 签名
+ * @param hContainer 容器句柄
+ * @param pbData 待签名数据（哈希值）
+ * @param ulDataLen 数据长度
+ * @param pbSignature 签名结果缓冲区
+ * @param pulSignLen 输入：缓冲区大小；输出：签名长度
+ */
+using PFN_SKF_RSASignData = ULONG(SKF_API*)(HCONTAINER hContainer, BYTE* pbData, ULONG ulDataLen,
+                                            BYTE* pbSignature, PULONG pulSignLen);
+
+/**
+ * @brief RSA 验签
+ * @param hDev 设备句柄
+ * @param pRSAPubKeyBlob 公钥
+ * @param pbData 原始数据（哈希值）
+ * @param ulDataLen 数据长度
+ * @param pbSignature 签名数据
+ * @param ulSignLen 签名长度
+ */
+using PFN_SKF_RSAVerify = ULONG(SKF_API*)(DEVHANDLE hDev, RSAPUBLICKEYBLOB* pRSAPubKeyBlob,
+                                          BYTE* pbData, ULONG ulDataLen,
+                                          BYTE* pbSignature, ULONG ulSignLen);
 
 //=== 文件操作函数指针类型 ===
 

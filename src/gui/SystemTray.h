@@ -5,9 +5,10 @@
 
 #pragma once
 
-#include <QMenu>
 #include <QObject>
 #include <QSystemTrayIcon>
+
+#include <ElaMenu.h>
 
 namespace wekey {
 
@@ -19,7 +20,10 @@ public:
     ~SystemTray() override = default;
 
     QSystemTrayIcon* trayIcon() const;
-    QMenu* trayMenu() const;
+    ElaMenu* trayMenu() const;
+
+    /// @brief 重新注册托盘图标（用于 Windows Explorer 重启后恢复）
+    void reinstall();
 
 signals:
     void showRequested();
@@ -29,7 +33,7 @@ private:
     void setupMenu();
 
     QSystemTrayIcon* trayIcon_ = nullptr;
-    QMenu* trayMenu_ = nullptr;
+    ElaMenu* trayMenu_ = nullptr;
     QAction* showAction_ = nullptr;
     QAction* exitAction_ = nullptr;
 };

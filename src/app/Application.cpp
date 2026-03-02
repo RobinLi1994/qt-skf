@@ -8,6 +8,7 @@
 #include <QCoreApplication>
 #include <QDir>
 #include <QJsonObject>
+#include <QMessageLogger>
 #include <QStandardPaths>
 
 #include "config/Config.h"
@@ -105,6 +106,30 @@ bool Application::loadConfig() {
     return config.load();
 }
 
+// Qt 消息处理器：将 qDebug/qInfo/qWarning/qCritical 转发到 Logger 单例
+// 从 ctx 提取文件名和行号追加到消息末尾，方便定位代码位置
+static void qtMessageHandler(QtMsgType type, const QMessageLogContext& ctx, const QString& msg) {
+    // 提取文件名（去掉路径，只保留 basename）和行号
+    QString location;
+    if (ctx.file && ctx.line > 0) {
+        QString file = QString::fromUtf8(ctx.file);
+        int slash = file.lastIndexOf('/');
+        if (slash < 0) slash = file.lastIndexOf('\\');
+        file = (slash >= 0) ? file.mid(slash + 1) : file;
+        location = QString(" (%1:%2)").arg(file).arg(ctx.line);
+    }
+    QString fullMsg = msg + location;
+
+    Logger& logger = Logger::instance();
+    switch (type) {
+        case QtDebugMsg:    logger.debug(fullMsg); break;
+        case QtInfoMsg:     logger.info(fullMsg);  break;
+        case QtWarningMsg:  logger.warn(fullMsg);  break;
+        case QtCriticalMsg: logger.error(fullMsg); break;
+        case QtFatalMsg:    logger.error(fullMsg); break;
+    }
+}
+
 void Application::initLogging() {
     Config& config = Config::instance();
     Logger& logger = Logger::instance();
@@ -125,6 +150,9 @@ void Application::initLogging() {
         logger.setOutputPath(logFile);
     }
 
+    // 将所有 qDebug/qInfo/qWarning/qCritical 转发到 Logger 单例
+    qInstallMessageHandler(qtMessageHandler);
+
     LOG_INFO(QString("日志系统初始化，级别: %1").arg(config.logLevel()));
 }
 
@@ -134,13 +162,12 @@ void Application::loadPlugins() {
 
     QJsonObject paths = config.modPaths();
 
-    // 如果没有配置任何模块，自动注册内置 SKF 库
     if (paths.isEmpty()) {
-        QString builtinPath = registerBuiltinModule();
-        if (!builtinPath.isEmpty()) {
-            paths = config.modPaths();
-        }
+        LOG_INFO("用户未配置任何模块，可通过模块管理页面添加");
+        return;
     }
+
+    LOG_INFO(QString("从配置加载 %1 个模块").arg(paths.size()));
 
     for (auto it = paths.begin(); it != paths.end(); ++it) {
         QString name = it.key();
@@ -158,34 +185,6 @@ void Application::loadPlugins() {
         pm.setActivePlugin(activeName);
         LOG_INFO(QString("已激活模块: %1").arg(activeName));
     }
-}
-
-QString Application::registerBuiltinModule() {
-    QString appDir = QCoreApplication::applicationDirPath();
-    // 从 build/src/app 到 build/lib，需要 ../../lib
-    QString libDir = appDir + "/../../lib";
-
-#ifdef Q_OS_MACOS
-    QString libName = "libgm3000.dylib";
-#elif defined(Q_OS_WIN)
-    QString libName = "mtoken_gm3000.dll";
-#else
-    QString libName = "libgm3000.so";
-#endif
-
-    QString libPath = QDir(libDir).absoluteFilePath(libName);
-    if (!QFile::exists(libPath)) {
-        LOG_INFO(QString("未找到内置 SKF 库: %1").arg(libPath));
-        return {};
-    }
-
-    Config& config = Config::instance();
-    config.setModPath("gm3000", libPath);
-    config.setActivedModName("gm3000");
-    config.save();
-
-    LOG_INFO(QString("已注册内置模块: gm3000 (%1)").arg(libPath));
-    return libPath;
 }
 
 }  // namespace wekey

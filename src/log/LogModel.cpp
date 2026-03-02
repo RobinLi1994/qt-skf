@@ -40,10 +40,27 @@ QVariant LogModel::data(const QModelIndex& index, int role) const {
             return entry.timestamp.toString("yyyy-MM-dd hh:mm:ss.zzz");
         case Column::Level:
             return logLevelToString(entry.level);
-        case Column::Source:
-            return entry.source;
-        case Column::Message:
+        case Column::Source: {
+            // source 有值时直接用；为空时尝试从消息 [xxx] 前缀解析
+            if (!entry.source.isEmpty()) return entry.source;
+            if (entry.message.startsWith('[')) {
+                int end = entry.message.indexOf(']');
+                if (end > 1) return entry.message.mid(1, end - 1);
+            }
+            return {};
+        }
+        case Column::Message: {
+            // source 为空且消息有 [xxx] 前缀时，消息列去掉该前缀
+            if (entry.source.isEmpty() && entry.message.startsWith('[')) {
+                int end = entry.message.indexOf(']');
+                if (end > 1) {
+                    QString rest = entry.message.mid(end + 1);
+                    if (rest.startsWith(' ')) rest = rest.mid(1);
+                    return rest;
+                }
+            }
             return entry.message;
+        }
         default:
             return {};
     }

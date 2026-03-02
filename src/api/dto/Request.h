@@ -38,6 +38,18 @@ struct LoginRequest {
 };
 
 /**
+ * @brief 登出请求
+ * POST /api/v1/logout
+ */
+struct LogoutRequest {
+    QString serialNumber;
+    QString appName;  // 可选，为空时使用默认值
+
+    static Result<LogoutRequest> fromJson(const QJsonObject& json);
+    Result<void> validate() const;
+};
+
+/**
  * @brief 生成 CSR 请求
  * POST /api/v1/csr
  */
@@ -46,6 +58,7 @@ struct CsrRequest {
     QString appName;
     QString containerName;
     QString keyPairType;  // "RSA_2048", "SM2_sm2p256v1" 等
+    bool renew = false;   // 是否重新生成密钥对
     QString cname;        // Common Name
     QString org;          // Organization
     QString unit;         // Organizational Unit
@@ -55,15 +68,21 @@ struct CsrRequest {
 };
 
 /**
- * @brief 导入证书请求
+ * @brief 导入证书及密钥请求
  * POST /api/v1/import-cert
+ *
+ * 对应 Go 的 onImportKeyCert 接口，支持导入签名证书、加密证书、加密私钥
  */
 struct ImportCertRequest {
     QString serialNumber;
     QString appName;
     QString containerName;
-    QString cert;                // PEM 格式证书
-    QList<QString> certChain;    // 可选的证书链
+    QString sigCert;             // 签名证书（PEM/Base64）
+    QString encCert;             // 加密证书（PEM/Base64）
+    QString encPrivate;          // 加密私钥（Base64 编码的原始数据）
+    QString label;               // 设备标签（可选）
+    QString keyAlgorithm;        // 密钥算法（可选）
+    bool nonGM = false;          // 是否非国密（影响私钥导入方式）
 
     static Result<ImportCertRequest> fromJson(const QJsonObject& json);
     Result<void> validate() const;
@@ -90,7 +109,7 @@ struct SignRequest {
     QString serialNumber;
     QString appName;
     QString containerName;
-    QString data;  // base64 编码的待签名数据
+    QString data;
 
     static Result<SignRequest> fromJson(const QJsonObject& json);
     Result<void> validate() const;
@@ -117,7 +136,7 @@ struct VerifyRequest {
  */
 struct RandomRequest {
     QString serialNumber;
-    int length;  // 随机数长度（字节）
+    int count = 0;  // 随机数长度（字节），<= 0 时使用默认值
 
     static Result<RandomRequest> fromJson(const QJsonObject& json);
     Result<void> validate() const;

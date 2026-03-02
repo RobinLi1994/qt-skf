@@ -7,12 +7,12 @@
 
 #pragma once
 
-#include <QComboBox>
 #include <QDialog>
-#include <QDialogButtonBox>
 #include <QLabel>
-#include <QLineEdit>
-#include <QPushButton>
+
+#include <ElaComboBox.h>
+#include <ElaLineEdit.h>
+#include <ElaPushButton.h>
 
 namespace wekey {
 
@@ -22,10 +22,16 @@ class CreateFileDialog : public QDialog {
 public:
     explicit CreateFileDialog(QWidget* parent = nullptr);
 
+    /// 获取设备文件名
     QString fileName() const;
+    /// 获取已选择的本地文件路径
     QString filePath() const;
-    QString readRights() const;
-    QString writeRights() const;
+    /// 获取读权限值（SKF 规范：0x00=禁止 0x01=管理员 0x10=用户 0xFF=任何人）
+    int readRights() const;
+    /// 获取写权限值（同上）
+    int writeRights() const;
+    /// 获取已读取的文件数据
+    QByteArray fileData() const;
 
 private slots:
     void onBrowseClicked();
@@ -35,15 +41,19 @@ private slots:
 private:
     void setupUi();
 
-    QLineEdit* nameEdit_ = nullptr;
-    QLineEdit* pathEdit_ = nullptr;
-    QPushButton* browseButton_ = nullptr;
-    QComboBox* readRightsCombo_ = nullptr;
-    QComboBox* writeRightsCombo_ = nullptr;
+    ElaLineEdit* nameEdit_ = nullptr;
+    ElaLineEdit* pathEdit_ = nullptr;
+    ElaPushButton* browseButton_ = nullptr;
+    ElaComboBox* readRightsCombo_ = nullptr;
+    ElaComboBox* writeRightsCombo_ = nullptr;
     QLabel* sizeLabel_ = nullptr;
-    QDialogButtonBox* buttonBox_ = nullptr;
+    QLabel* errorLabel_ = nullptr;   ///< 文件大小/错误提示
+    ElaPushButton* okButton_ = nullptr;
+    ElaPushButton* cancelButton_ = nullptr;
 
-    static constexpr qint64 MAX_FILE_SIZE = 8192;  // 8KB
+    QByteArray fileData_;  ///< 已读取的本地文件数据
+
+    static constexpr qint64 MAX_FILE_SIZE = 65536;  // 64KB（与 readFile 缓冲区一致）
 };
 
 }  // namespace wekey

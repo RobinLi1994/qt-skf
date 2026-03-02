@@ -13,6 +13,8 @@ target_include_directories(wekey_skf_plugin PUBLIC
 
 target_link_libraries(wekey_skf_plugin PUBLIC
     Qt6::Core
+    OpenSSL::SSL
+    OpenSSL::Crypto
     wekey_common
     wekey_plugin_interface
 )

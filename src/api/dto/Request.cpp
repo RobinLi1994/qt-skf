@@ -15,7 +15,7 @@ namespace api {
 static Result<void> requireNonEmpty(const QString& value, const QString& field, const QString& context) {
     if (value.isEmpty()) {
         return Result<void>::err(
-            Error(Error::InvalidParam, QString("field '%1' must not be empty").arg(field), context));
+            Error(Error::InvalidParam, QString("字段 '%1' 不能为空").arg(field), context));
     }
     return Result<void>::ok();
 }
@@ -23,7 +23,7 @@ static Result<void> requireNonEmpty(const QString& value, const QString& field, 
 static Result<void> requireJsonField(const QJsonObject& json, const QString& field) {
     if (!json.contains(field) || json[field].toString().isEmpty()) {
         return Result<void>::err(
-            Error(Error::InvalidParam, QString("missing required field: %1").arg(field), "fromJson"));
+            Error(Error::InvalidParam, QString("缺少必填字段：%1").arg(field), "fromJson"));
     }
     return Result<void>::ok();
 }
@@ -31,7 +31,7 @@ static Result<void> requireJsonField(const QJsonObject& json, const QString& fie
 static Result<void> requireQueryField(const QMap<QString, QString>& query, const QString& field) {
     if (!query.contains(field) || query.value(field).isEmpty()) {
         return Result<void>::err(
-            Error(Error::InvalidParam, QString("missing required field: %1").arg(field), "fromQuery"));
+            Error(Error::InvalidParam, QString("缺少必填字段：%1").arg(field), "fromQuery"));
     }
     return Result<void>::ok();
 }
@@ -45,17 +45,13 @@ static constexpr int MAX_RANDOM_LENGTH = 4096;
 Result<LoginRequest> LoginRequest::fromJson(const QJsonObject& json) {
     auto r = requireJsonField(json, "serialNumber");
     if (r.isErr()) return Result<LoginRequest>::err(r.error());
-    r = requireJsonField(json, "appName");
-    if (r.isErr()) return Result<LoginRequest>::err(r.error());
-    r = requireJsonField(json, "role");
-    if (r.isErr()) return Result<LoginRequest>::err(r.error());
     r = requireJsonField(json, "pin");
     if (r.isErr()) return Result<LoginRequest>::err(r.error());
 
     LoginRequest req;
     req.serialNumber = json["serialNumber"].toString();
-    req.appName = json["appName"].toString();
-    req.role = json["role"].toString();
+    req.appName = json.value("appName").toString();
+    req.role = json.value("role").toString();
     req.pin = json["pin"].toString();
     return Result<LoginRequest>::ok(std::move(req));
 }
@@ -63,15 +59,33 @@ Result<LoginRequest> LoginRequest::fromJson(const QJsonObject& json) {
 Result<void> LoginRequest::validate() const {
     auto r = requireNonEmpty(serialNumber, "serialNumber", "LoginRequest::validate");
     if (r.isErr()) return r;
-    r = requireNonEmpty(appName, "appName", "LoginRequest::validate");
-    if (r.isErr()) return r;
-    r = requireNonEmpty(role, "role", "LoginRequest::validate");
-    if (r.isErr()) return r;
-    if (role != "user" && role != "admin") {
+
+    // appName 和 role 允许为空（将在 handler 中填充默认值）
+    // 但如果 role 不为空，必须是合法值
+    if (!role.isEmpty() && role != "user" && role != "admin") {
         return Result<void>::err(
-            Error(Error::InvalidParam, "role must be 'user' or 'admin'", "LoginRequest::validate"));
+            Error(Error::InvalidParam, "role 必须为 'user' 或 'admin'", "LoginRequest::validate"));
     }
+
     return requireNonEmpty(pin, "pin", "LoginRequest::validate");
+}
+
+// ==============================================================================
+// LogoutRequest
+// ==============================================================================
+
+Result<LogoutRequest> LogoutRequest::fromJson(const QJsonObject& json) {
+    auto r = requireJsonField(json, "serialNumber");
+    if (r.isErr()) return Result<LogoutRequest>::err(r.error());
+
+    LogoutRequest req;
+    req.serialNumber = json["serialNumber"].toString();
+    req.appName = json.value("appName").toString();
+    return Result<LogoutRequest>::ok(std::move(req));
+}
+
+Result<void> LogoutRequest::validate() const {
+    return requireNonEmpty(serialNumber, "serialNumber", "LogoutRequest::validate");
 }
 
 // ==============================================================================
@@ -81,43 +95,35 @@ Result<void> LoginRequest::validate() const {
 Result<CsrRequest> CsrRequest::fromJson(const QJsonObject& json) {
     auto r = requireJsonField(json, "serialNumber");
     if (r.isErr()) return Result<CsrRequest>::err(r.error());
-    r = requireJsonField(json, "appName");
-    if (r.isErr()) return Result<CsrRequest>::err(r.error());
-    r = requireJsonField(json, "containerName");
-    if (r.isErr()) return Result<CsrRequest>::err(r.error());
-    r = requireJsonField(json, "keyPairType");
-    if (r.isErr()) return Result<CsrRequest>::err(r.error());
-    r = requireJsonField(json, "cname");
-    if (r.isErr()) return Result<CsrRequest>::err(r.error());
 
     CsrRequest req;
     req.serialNumber = json["serialNumber"].toString();
-    req.appName = json["appName"].toString();
-    req.containerName = json["containerName"].toString();
-    req.keyPairType = json["keyPairType"].toString();
-    req.cname = json["cname"].toString();
-    req.org = json["org"].toString();
-    req.unit = json["unit"].toString();
+    req.appName = json.value("appName").toString();
+    req.containerName = json.value("containerName").toString();
+    req.keyPairType = json.value("keyPairType").toString();
+    req.renew = json.value("renew").toBool(false);
+    req.cname = json.value("cname").toString();
+    req.org = json.value("org").toString();
+    req.unit = json.value("unit").toString();
     return Result<CsrRequest>::ok(std::move(req));
 }
 
 Result<void> CsrRequest::validate() const {
     auto r = requireNonEmpty(serialNumber, "serialNumber", "CsrRequest::validate");
     if (r.isErr()) return r;
+    // appName, containerName, cname, org, unit 在 handler 中填充默认值
+    // 这里只校验填充默认值后的必填项
     r = requireNonEmpty(appName, "appName", "CsrRequest::validate");
     if (r.isErr()) return r;
     r = requireNonEmpty(containerName, "containerName", "CsrRequest::validate");
     if (r.isErr()) return r;
-    r = requireNonEmpty(keyPairType, "keyPairType", "CsrRequest::validate");
+    r = requireNonEmpty(cname, "cname", "CsrRequest::validate");
     if (r.isErr()) return r;
-    // 校验 keyPairType 合法值
-    static const QList<QString> validKeyTypes = {
-        "RSA_2048", "RSA_3072", "RSA_4096", "SM2_sm2p256v1"};
-    if (!validKeyTypes.contains(keyPairType)) {
-        return Result<void>::err(
-            Error(Error::InvalidParam, "invalid keyPairType", "CsrRequest::validate"));
-    }
-    return requireNonEmpty(cname, "cname", "CsrRequest::validate");
+    r = requireNonEmpty(org, "org", "CsrRequest::validate");
+    if (r.isErr()) return r;
+    r = requireNonEmpty(unit, "unit", "CsrRequest::validate");
+    if (r.isErr()) return r;
+    return Result<void>::ok();
 }
 
 // ==============================================================================
@@ -129,13 +135,12 @@ Result<ImportCertRequest> ImportCertRequest::fromJson(const QJsonObject& json) {
     req.serialNumber = json["serialNumber"].toString();
     req.appName = json["appName"].toString();
     req.containerName = json["containerName"].toString();
-    req.cert = json["cert"].toString();
-    if (json.contains("certChain")) {
-        const auto arr = json["certChain"].toArray();
-        for (const auto& item : arr) {
-            req.certChain.append(item.toString());
-        }
-    }
+    req.sigCert = json["sigCert"].toString();
+    req.encCert = json["encCert"].toString();
+    req.encPrivate = json["encPrivate"].toString();
+    req.label = json["label"].toString();
+    req.keyAlgorithm = json["keyAlgorithm"].toString();
+    req.nonGM = json["nonGM"].toBool(false);
     return Result<ImportCertRequest>::ok(std::move(req));
 }
 
@@ -146,7 +151,13 @@ Result<void> ImportCertRequest::validate() const {
     if (r.isErr()) return r;
     r = requireNonEmpty(containerName, "containerName", "ImportCertRequest::validate");
     if (r.isErr()) return r;
-    return requireNonEmpty(cert, "cert", "ImportCertRequest::validate");
+    // sigCert、encCert、encPrivate 至少提供一个
+    if (sigCert.isEmpty() && encCert.isEmpty() && encPrivate.isEmpty()) {
+        return Result<void>::err(
+            Error(Error::InvalidParam, "sigCert、encCert、encPrivate 至少需要提供一个",
+                  "ImportCertRequest::validate"));
+    }
+    return Result<void>::ok();
 }
 
 // ==============================================================================
@@ -155,10 +166,6 @@ Result<void> ImportCertRequest::validate() const {
 
 Result<ExportCertRequest> ExportCertRequest::fromQuery(const QMap<QString, QString>& query) {
     auto r = requireQueryField(query, "serialNumber");
-    if (r.isErr()) return Result<ExportCertRequest>::err(r.error());
-    r = requireQueryField(query, "appName");
-    if (r.isErr()) return Result<ExportCertRequest>::err(r.error());
-    r = requireQueryField(query, "containerName");
     if (r.isErr()) return Result<ExportCertRequest>::err(r.error());
 
     ExportCertRequest req;
@@ -232,16 +239,17 @@ Result<void> VerifyRequest::validate() const {
 Result<RandomRequest> RandomRequest::fromJson(const QJsonObject& json) {
     RandomRequest req;
     req.serialNumber = json["serialNumber"].toString();
-    req.length = json["length"].toInt(0);
+    req.count = json["count"].toInt(0);
     return Result<RandomRequest>::ok(std::move(req));
 }
 
 Result<void> RandomRequest::validate() const {
     auto r = requireNonEmpty(serialNumber, "serialNumber", "RandomRequest::validate");
     if (r.isErr()) return r;
-    if (length <= 0 || length > MAX_RANDOM_LENGTH) {
+    // count <= 0 时使用默认值，不需要校验
+    if (count > MAX_RANDOM_LENGTH) {
         return Result<void>::err(
-            Error(Error::InvalidParam, "length must be between 1 and 4096", "RandomRequest::validate"));
+            Error(Error::InvalidParam, "count 不能超过 4096", "RandomRequest::validate"));
     }
     return Result<void>::ok();
 }
@@ -391,7 +399,7 @@ Result<void> UpdateAppPinRequest::validate() const {
     if (r.isErr()) return r;
     if (role != "user" && role != "admin") {
         return Result<void>::err(
-            Error(Error::InvalidParam, "role must be 'user' or 'admin'", "UpdateAppPinRequest::validate"));
+            Error(Error::InvalidParam, "role 必须为 'user' 或 'admin'", "UpdateAppPinRequest::validate"));
     }
     r = requireNonEmpty(oldPin, "oldPin", "UpdateAppPinRequest::validate");
     if (r.isErr()) return r;
@@ -480,7 +488,7 @@ Result<void> CreateFileRequest::validate() const {
     if (r.isErr()) return r;
     if (size <= 0) {
         return Result<void>::err(
-            Error(Error::InvalidParam, "size must be positive", "CreateFileRequest::validate"));
+            Error(Error::InvalidParam, "size 必须大于 0", "CreateFileRequest::validate"));
     }
     return Result<void>::ok();
 }

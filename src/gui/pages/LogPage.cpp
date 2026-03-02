@@ -10,56 +10,87 @@
 #include <QLabel>
 #include <QVBoxLayout>
 
+#include <ElaComboBox.h>
+#include <ElaLineEdit.h>
+#include <ElaPushButton.h>
+#include <ElaScrollPageArea.h>
+#include <ElaTableView.h>
+#include <ElaText.h>
+
+#include "gui/UiHelper.h"
+
 namespace wekey {
 
-LogPage::LogPage(QWidget* parent) : QWidget(parent) { setupUi(); }
+LogPage::LogPage(QWidget* parent) : ElaScrollPage(parent) {
+    setWindowTitle("日志查看");
+    setTitleVisible(false);
+    setupUi();
+}
 
-QLineEdit* LogPage::searchEdit() const { return searchEdit_; }
+ElaLineEdit* LogPage::searchEdit() const { return searchEdit_; }
 
-QComboBox* LogPage::levelCombo() const { return levelCombo_; }
+ElaComboBox* LogPage::levelCombo() const { return levelCombo_; }
 
-QPushButton* LogPage::clearButton() const { return clearButton_; }
+ElaPushButton* LogPage::clearButton() const { return clearButton_; }
 
-QTableView* LogPage::tableView() const { return tableView_; }
+ElaTableView* LogPage::tableView() const { return tableView_; }
 
 LogModel* LogPage::logModel() const { return logModel_; }
 
 void LogPage::setupUi() {
-    auto* layout = new QVBoxLayout(this);
-
-    auto* titleLabel = new QLabel("日志查看");
-    titleLabel->setObjectName("pageTitle");
-    layout->addWidget(titleLabel);
-
-    auto* filterLayout = new QHBoxLayout;
-    filterLayout->addWidget(new QLabel("搜索:"));
-    searchEdit_ = new QLineEdit;
+    // 筛选区域
+    auto* filterArea = new ElaScrollPageArea(this);
+    UiHelper::styleCard(filterArea);
+    auto* filterLayout = new QHBoxLayout(filterArea);
+    auto* searchLabel = new ElaText("搜索:", this);
+    searchLabel->setTextStyle(ElaTextType::Body);
+    filterLayout->addWidget(searchLabel);
+    searchEdit_ = new ElaLineEdit(this);
+    UiHelper::styleLineEdit(searchEdit_);
     searchEdit_->setPlaceholderText("搜索日志...");
     filterLayout->addWidget(searchEdit_, 1);
-    filterLayout->addWidget(new QLabel("级别:"));
-    levelCombo_ = new QComboBox;
+    auto* levelLabel = new ElaText("级别:", this);
+    levelLabel->setTextStyle(ElaTextType::Body);
+    filterLayout->addWidget(levelLabel);
+    levelCombo_ = new ElaComboBox(this);
+    UiHelper::styleComboBox(levelCombo_);
     levelCombo_->addItems({"All", "Debug", "Info", "Warn", "Error"});
     filterLayout->addWidget(levelCombo_);
-    clearButton_ = new QPushButton("清空");
-    clearButton_->setObjectName("secondaryButton");
+    clearButton_ = new ElaPushButton("清空", this);
+    UiHelper::styleDangerButton(clearButton_);
     filterLayout->addWidget(clearButton_);
-    layout->addLayout(filterLayout);
 
+    // 日志表格
     logModel_ = new LogModel(this);
     logModel_->connectToLogger();
 
-    tableView_ = new QTableView;
+    tableView_ = new ElaTableView(this);
     tableView_->setModel(logModel_);
     tableView_->verticalHeader()->setVisible(false);
     tableView_->verticalHeader()->setDefaultSectionSize(36);
+    tableView_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Fixed);    // 时间
+    tableView_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);    // 级别
+    tableView_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);    // 来源
+    tableView_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Stretch);  // 消息
+    tableView_->setColumnWidth(0, 200);  // yyyy-MM-dd hh:mm:ss.zzz
+    tableView_->setColumnWidth(1, 60);   // DEBUG/INFO
+    tableView_->setColumnWidth(2, 140);  // 来源
     tableView_->horizontalHeader()->setStretchLastSection(true);
     tableView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableView_->setEditTriggers(QAbstractItemView::NoEditTriggers);
-    layout->addWidget(tableView_);
 
-    connect(searchEdit_, &QLineEdit::textChanged, logModel_, &LogModel::setSearchText);
+    // 组装到中心区域
+    auto* centralWidget = new QWidget(this);
+    auto* centerLayout = new QVBoxLayout(centralWidget);
+    centerLayout->setContentsMargins(0, 0, 0, 0);
+    centerLayout->setSpacing(UiHelper::kSpaceMD);
+    centerLayout->addWidget(filterArea);
+    centerLayout->addWidget(tableView_, 1);
+    addCentralWidget(centralWidget, true, true, 0);
 
-    connect(levelCombo_, &QComboBox::currentIndexChanged, this, [this](int index) {
+    connect(searchEdit_, &ElaLineEdit::textChanged, logModel_, &LogModel::setSearchText);
+
+    connect(levelCombo_, &ElaComboBox::currentIndexChanged, this, [this](int index) {
         LogLevel level = LogLevel::Debug;
         switch (index) {
             case 1: level = LogLevel::Debug; break;
@@ -71,7 +102,7 @@ void LogPage::setupUi() {
         logModel_->setFilterLevel(level);
     });
 
-    connect(clearButton_, &QPushButton::clicked, logModel_, &LogModel::clear);
+    connect(clearButton_, &ElaPushButton::clicked, logModel_, &LogModel::clear);
 }
 
 }  // namespace wekey

@@ -1,32 +1,38 @@
 /**
  * @file DevicePage.h
- * @brief 设备管理页 (M5.5)
+ * @brief 设备管理页
+ *
+ * 三级钻取导航：设备列表 → 应用列表 → 应用详情（容器+文件）
  */
 
 #pragma once
 
-#include <QGroupBox>
-#include <QLabel>
 #include <QList>
-#include <QPushButton>
+#include <QStackedWidget>
 #include <QTableWidget>
-#include <QWidget>
+
+#include <ElaPushButton.h>
+#include <ElaScrollPage.h>
+#include <ElaScrollPageArea.h>
+#include <ElaText.h>
 
 #include "plugin/interface/PluginTypes.h"
 
 namespace wekey {
 
-class DevicePage : public QWidget {
+class AppListView;
+class AppDetailView;
+
+class DevicePage : public ElaScrollPage {
     Q_OBJECT
 
 public:
     explicit DevicePage(QWidget* parent = nullptr);
 
-    QTableWidget* table() const;
-    QPushButton* refreshButton() const;
-    QGroupBox* detailsGroup() const;
-
     void refreshTable();
+
+protected:
+    void showEvent(QShowEvent* event) override;
 
 private:
     void setupUi();
@@ -35,13 +41,29 @@ private:
     void onChangeAuth(const QString& devName);
     void updateDetails(int row);
 
-    QTableWidget* table_ = nullptr;
-    QPushButton* refreshButton_ = nullptr;
-    QGroupBox* detailsGroup_ = nullptr;
+    /// 导航到应用列表
+    void navigateToAppList(const QString& devName);
+    /// 导航到应用详情
+    void navigateToAppDetail(const QString& devName, const QString& appName);
+    /// 返回设备列表
+    void navigateToDeviceList();
 
-    QLabel* manufacturerValue_ = nullptr;
-    QLabel* hwVersionValue_ = nullptr;
-    QLabel* fwVersionValue_ = nullptr;
+    QStackedWidget* stack_ = nullptr;
+
+    // 视图 0: 设备列表
+    QWidget* deviceListWidget_ = nullptr;
+    QTableWidget* table_ = nullptr;
+    ElaPushButton* refreshButton_ = nullptr;
+    ElaScrollPageArea* detailsGroup_ = nullptr;
+    ElaText* manufacturerValue_ = nullptr;
+    ElaText* hwVersionValue_ = nullptr;
+    ElaText* fwVersionValue_ = nullptr;
+
+    // 视图 1: 应用列表
+    AppListView* appListView_ = nullptr;
+
+    // 视图 2: 应用详情（容器+文件 Tab）
+    AppDetailView* appDetailView_ = nullptr;
 
     QList<DeviceInfo> devices_;
     bool refreshing_ = false;

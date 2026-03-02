@@ -68,7 +68,14 @@ asan:
 # ==============================================================================
 run: build
 	@echo "==> Running wekey-skf..."
-	./$(BUILD_DIR)/src/app/wekey-skf
+	@if [ -f ./$(BUILD_DIR)/src/app/wekey-skf.app/Contents/MacOS/wekey-skf ]; then \
+		./$(BUILD_DIR)/src/app/wekey-skf.app/Contents/MacOS/wekey-skf; \
+	elif [ -f ./$(BUILD_DIR)/src/app/wekey-skf ]; then \
+		./$(BUILD_DIR)/src/app/wekey-skf; \
+	else \
+		echo "Error: wekey-skf executable not found"; \
+		exit 1; \
+	fi
 
 # ==============================================================================
 # 测试目标
