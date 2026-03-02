@@ -336,6 +336,16 @@ HttpResponse BusinessHandlers::handleImportCert(const HttpRequest& request) {
         req.serialNumber, req.appName, req.containerName,
         sigCertBytes, encCertBytes, encPrivateBytes, req.nonGM);
 
+    // 当请求参数label不为空时，调用设置标签的逻辑更新label
+    if (result.isOk() && !req.label.isEmpty()) {
+        auto labelResult = DeviceService::instance().setDeviceLabel(req.serialNumber, req.label);
+        if (labelResult.isErr()) {
+            HttpResponse resp;
+            resp.setError(labelResult.error());
+            return resp;
+        }
+    }
+
     HttpResponse resp;
     if (result.isErr()) {
         resp.setError(result.error());
