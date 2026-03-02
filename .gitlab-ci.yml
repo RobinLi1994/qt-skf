@@ -14,7 +14,11 @@
 
 workflow:
   rules:
+    # 仅允许从 GitLab UI 手动触发 (Run pipeline)
     - if: '$CI_PIPELINE_SOURCE == "web"'
+      when: always
+    # 其他触发方式（push、merge_request 等）一律不运行
+    - when: never
 
 variables:
   QT_VERSION: "6.10.2"
