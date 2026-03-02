@@ -111,7 +111,7 @@ package:windows-amd64:
     policy: pull-push
   before_script:
     # 将 Qt bin 追加到当前进程 PATH，保留 User/Machine 已有路径（含 cmake）
-    - '$env:PATH = "C:\Qt\6.10.2\msvc2022_64\bin;" + $env:PATH'
+    - '$env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" + $env:PATH'
     - cmake --version
     - windeployqt --version
   script:
