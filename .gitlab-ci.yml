@@ -73,6 +73,8 @@ package:macos-arm64:
       - build/_deps
     policy: pull-push
   before_script:
+    # shell executor 不加载 ~/.zshrc，手动补充 Homebrew 路径（Apple Silicon: /opt/homebrew）
+    - export PATH="/opt/homebrew/bin:/opt/homebrew/sbin:$PATH"
     - cmake --version
     - brew install create-dmg || true
   script:
