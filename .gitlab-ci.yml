@@ -31,33 +31,33 @@ stages:
 # macOS AMD64 (Intel x86_64)
 # 产物: wekey-skf-macos-amd64.dmg
 # ==============================================================================
-#package:macos-amd64:
-#  stage: package
-#  tags:
-#    - macos-amd64
-#  cache:
-#    key: cmake-deps-macos-amd64-$CI_COMMIT_REF_SLUG
-#    paths:
-#      - build/_deps
-#    policy: pull-push
-#  before_script:
-#    - cmake --version
-#    - brew install create-dmg || true
-#  script:
-#    # Step 1: 构建 (x86_64)
-#    - |
-#      cmake -B build \
-#        -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
-#        -DCMAKE_OSX_ARCHITECTURES=x86_64 \
-#        -DOPENSSL_ROOT_DIR=$(brew --prefix openssl)
-#    - cmake --build build -j$(sysctl -n hw.ncpu)
-#    # Step 2: 打包 (GitLab 自动注入 CI=true，脚本复用 build 目录)
-#    - bash scripts/package_mac_amd.sh
-#  artifacts:
-#    name: wekey-skf-macos-amd64-$CI_COMMIT_SHORT_SHA
-#    paths:
-#      - wekey-skf-macos-amd64.dmg
-#    expire_in: 30 days
+package:macos-amd64:
+  stage: package
+  tags:
+    - macos-amd64
+  cache:
+    key: cmake-deps-macos-amd64-$CI_COMMIT_REF_SLUG
+    paths:
+      - build/_deps
+    policy: pull-push
+  before_script:
+    - cmake --version
+    - brew install create-dmg || true
+  script:
+    # Step 1: 构建 (x86_64)
+    - |
+      cmake -B build \
+        -DCMAKE_BUILD_TYPE=$BUILD_TYPE \
+        -DCMAKE_OSX_ARCHITECTURES=x86_64 \
+        -DOPENSSL_ROOT_DIR=$(brew --prefix openssl)
+    - cmake --build build -j$(sysctl -n hw.ncpu)
+    # Step 2: 打包 (GitLab 自动注入 CI=true，脚本复用 build 目录)
+    - bash scripts/package_mac_amd.sh
+  artifacts:
+    name: wekey-skf-macos-amd64-$CI_COMMIT_SHORT_SHA
+    paths:
+      - wekey-skf-macos-amd64.dmg
+    expire_in: 30 days
 
 # ==============================================================================
 # macOS ARM64 (Apple Silicon M1/M2/M3)
