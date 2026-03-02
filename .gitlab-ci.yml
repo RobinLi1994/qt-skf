@@ -112,6 +112,7 @@ package:windows-amd64:
   before_script:
     - '$env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" + $env:PATH'
     - cmake --version
+    - 'Write-Host "whoami: $(whoami)"; Write-Host "C:\Qt exists: $(Test-Path C:\Qt)"; Write-Host "windeployqt exists: $(Test-Path C:\Qt\6.10.2\msvc2022_64\bin\windeployqt.exe)"; Get-ChildItem C:\ | Select-Object Name'
     - '& "C:\Qt\6.10.2\msvc2022_64\bin\windeployqt.exe" --version'
   script:
     # Step 1: 构建
