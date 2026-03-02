@@ -97,10 +97,6 @@ package:macos-arm64:
 # ==============================================================================
 # Windows AMD64 (x86_64)
 # 产物: wekey-skf-windows-amd64.zip
-#
-# Runner 环境变量要求 (在 config.toml 或 GitLab CI/CD Variables 中配置):
-#   QT_DIR           - Qt MSVC 工具链路径, 例: C:/Qt/6.10.2/msvc2022_64
-#   OPENSSL_ROOT_DIR - OpenSSL 根目录,    例: C:/Qt/Tools/OpenSSLv3/Win_x64
 # ==============================================================================
 package:windows-amd64:
   stage: package
@@ -114,14 +110,12 @@ package:windows-amd64:
       - build/_deps
     policy: pull-push
   before_script:
-    # VS BuildTools 捆绑的 cmake 默认不在 PATH，手动补充
-    - $env:PATH = "C:/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools/Common7/IDE/CommonExtensions/Microsoft/CMake/CMake/bin;" + $env:PATH
     - cmake --version
     - windeployqt --version
   script:
-    # Step 1: 构建 (QT_DIR / OPENSSL_ROOT_DIR 由 Runner 环境变量注入)
-    - cmake -B build -DCMAKE_BUILD_TYPE="$env:BUILD_TYPE" -DCMAKE_PREFIX_PATH="$env:QT_DIR" -DOPENSSL_ROOT_DIR="$env:OPENSSL_ROOT_DIR"
-    - cmake --build build --config "$env:BUILD_TYPE" -j $env:NUMBER_OF_PROCESSORS
+    # Step 1: 构建
+    - cmake -B build -DCMAKE_BUILD_TYPE=$env:BUILD_TYPE -DOPENSSL_ROOT_DIR="C:\Program Files\OpenSSL"
+    - cmake --build build --config $env:BUILD_TYPE -j $env:NUMBER_OF_PROCESSORS
     # Step 2: 打包 (GitLab 自动注入 CI=true，PKG_ARCH 已在 variables 中设置)
     - powershell -ExecutionPolicy Bypass -File scripts/package_win.ps1
   artifacts:
