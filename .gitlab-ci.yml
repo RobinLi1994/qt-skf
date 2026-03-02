@@ -110,8 +110,8 @@ package:windows-amd64:
       - build/_deps
     policy: pull-push
   before_script:
-    # 使用独立安装的 CMake
-    - $env:PATH = "C:/Program Files/CMake/bin;" + $env:PATH
+    # VS2022 BuildTools 捆绑的 cmake，使用反斜杠路径
+    - '$env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" + $env:PATH'
     - cmake --version
     - windeployqt --version
   script:
