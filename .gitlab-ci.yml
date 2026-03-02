@@ -110,8 +110,8 @@ package:windows-amd64:
       - build/_deps
     policy: pull-push
   before_script:
-    # 将 Qt bin 加入 PATH（windeployqt、qmake 等工具）
-    - '$env:PATH = "C:\Qt\6.10.2\msvc2022_64\bin;" + $env:PATH'
+    # 显式加入 Qt 和 cmake 路径，避免 Runner 环境 PATH 不完整
+    - '$env:PATH = "C:\Qt\6.10.2\msvc2022_64\bin;C:\Program Files\CMake\bin;" + [System.Environment]::GetEnvironmentVariable("PATH", "Machine")'
     - cmake --version
     - windeployqt --version
   script:
