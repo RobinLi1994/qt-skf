@@ -95,6 +95,8 @@ public:
                            const QString& newUserPin, const QVariantMap& args) override;
     Result<int> getRetryCount(const QString& devName, const QString& appName,
                               const QString& role, const QString& pin) override;
+    Result<PinInfo> getPinInfo(const QString& devName, const QString& appName,
+                               const QString& role) override;
 
     //--- 容器管理 (3 个方法) ---
 

@@ -114,4 +114,14 @@ Result<int> AppService::getRetryCount(const QString& devName, const QString& app
     return plugin->getRetryCount(devName, appName, role, pin);
 }
 
+Result<PinInfo> AppService::getPinInfo(const QString& devName, const QString& appName,
+                                        const QString& role) {
+    auto* plugin = PluginManager::instance().activePlugin();
+    if (!plugin) {
+        return Result<PinInfo>::err(
+            Error(Error::NoActiveModule, "驱动模块未激活", "AppService::getPinInfo"));
+    }
+    return plugin->getPinInfo(devName, appName, role);
+}
+
 }  // namespace wekey

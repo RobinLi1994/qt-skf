@@ -37,6 +37,16 @@ struct AppInfo {
 };
 
 /**
+ * @brief PIN 信息结构体（对应 SKF_GetPINInfo 7.2.5）
+ */
+struct PinInfo {
+    int maxRetryCount = 0;      ///< 最大重试次数
+    int remainRetryCount = 0;   ///< 当前剩余重试次数，为0表示已锁定
+    bool isDefaultPin = false;  ///< 是否为出厂默认 PIN 码
+    bool isLocked() const { return remainRetryCount <= 0; }
+};
+
+/**
  * @brief 容器信息结构体
  */
 struct ContainerInfo {

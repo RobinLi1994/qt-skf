@@ -49,6 +49,7 @@ void SkfLibrary::loadSymbols() {
     VerifyPIN = loadSymbol<skf::PFN_SKF_VerifyPIN>("SKF_VerifyPIN");
     ChangePIN = loadSymbol<skf::PFN_SKF_ChangePIN>("SKF_ChangePIN");
     UnblockPIN = loadSymbol<skf::PFN_SKF_UnblockPIN>("SKF_UnblockPIN");
+    GetPINInfo = loadSymbol<skf::PFN_SKF_GetPINInfo>("SKF_GetPINInfo");
 
     // 容器管理函数 (6 个)
     EnumContainer = loadSymbol<skf::PFN_SKF_EnumContainer>("SKF_EnumContainer");

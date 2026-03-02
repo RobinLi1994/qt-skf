@@ -74,13 +74,14 @@ void AppListView::setupUi() {
     actionLayout->addStretch();
     mainLayout->addLayout(actionLayout);
 
-    // 应用表格
-    table_ = new QTableWidget(0, 3, this);
-    table_->setHorizontalHeaderLabels({"应用名称", "登录状态", "操作"});
+    // 应用表格（4列：应用名称、登录状态、PIN状态、操作）
+    table_ = new QTableWidget(0, 4, this);
+    table_->setHorizontalHeaderLabels({"应用名称", "登录状态", "PIN 状态", "操作"});
     table_->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
     table_->horizontalHeader()->setSectionResizeMode(1, QHeaderView::Fixed);
     table_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
-    table_->horizontalHeader()->resizeSection(2, 350);
+    table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
+    table_->horizontalHeader()->resizeSection(3, 400);
     UiHelper::styleTable(table_);
     mainLayout->addWidget(table_, 1);
 }
@@ -114,6 +115,24 @@ void AppListView::refreshApps() {
             : UiHelper::createDefaultTag("未登录");
         table_->setCellWidget(row, 1, statusTag);
 
+        // PIN 状态列：通过 getPinInfo 获取用户 PIN 信息
+        bool userPinLocked = false;
+        auto pinResult = AppService::instance().getPinInfo(devName_, app.appName, "user");
+        if (pinResult.isOk()) {
+            const auto& pinInfo = pinResult.value();
+            userPinLocked = pinInfo.isLocked();
+            if (userPinLocked) {
+                table_->setCellWidget(row, 2, UiHelper::createWarningTag(
+                    QString("已锁定")));
+            } else {
+                table_->setCellWidget(row, 2, UiHelper::createSuccessTag(
+                    QString("正常")));
+            }
+        } else {
+            // getPinInfo 不可用时显示未知状态
+            table_->setCellWidget(row, 2, UiHelper::createDefaultTag("未知"));
+        }
+
         // 操作链接（纯文字带颜色，无按钮边框）
         auto* actionWidget = new QWidget();
         auto* actionLayout = new QHBoxLayout(actionWidget);
@@ -137,6 +156,14 @@ void AppListView::refreshApps() {
                 [this, a = app.appName]() { onChangePin(a); });
         actionLayout->addWidget(changePinLink);
 
+        // 解锁 PIN：仅用户 PIN 锁定时显示
+        if (userPinLocked) {
+            auto* unlockLink = UiHelper::createActionLink(ElaIconType::UnlockKeyhole, "解锁");
+            connect(unlockLink, &QLabel::linkActivated, this,
+                    [this, a = app.appName]() { onUnlockPin(a); });
+            actionLayout->addWidget(unlockLink);
+        }
+
         // 详情：未登录时灰色不可点击
         if (app.isLoggedIn) {
             auto* detailLink = UiHelper::createActionLink(ElaIconType::FileLines, "详情");
@@ -154,7 +181,7 @@ void AppListView::refreshApps() {
         actionLayout->addWidget(deleteLink);
 
         actionLayout->addStretch();
-        table_->setCellWidget(row, 2, actionWidget);
+        table_->setCellWidget(row, 3, actionWidget);
     }
 
     refreshing_ = false;
@@ -416,31 +443,111 @@ void AppListView::onChangePin(const QString& appName) {
 
 void AppListView::onUnlockPin(const QString& appName) {
     auto* dialog = new QDialog(this);
-    dialog->setWindowTitle("解锁 PIN");
-    dialog->setMinimumWidth(350);
+    dialog->setWindowTitle(QString("解锁应用 %1 的用户 PIN").arg(appName));
+    dialog->resize(440, 0);
+    UiHelper::styleDialog(dialog);
 
     auto* mainLayout = new QVBoxLayout(dialog);
-    auto* formLayout = new QFormLayout;
+    mainLayout->setContentsMargins(24, 24, 24, 24);
+    mainLayout->setSpacing(4);
 
+    // 辅助：创建必填标签
+    auto makeRequired = [&](const QString& text) {
+        auto* lbl = new QLabel(dialog);
+        lbl->setTextFormat(Qt::RichText);
+        lbl->setText(
+            QString("<span style='color:#ff4d4f; font-size:14px;'>* </span>"
+                    "<span style='color:#000000; font-size:14px;'>%1</span>").arg(text));
+        return lbl;
+    };
+    // 辅助：创建红色错误提示标签（初始隐藏）
+    auto makeHint = [&](const QString& text) {
+        auto* lbl = new QLabel(text, dialog);
+        lbl->setStyleSheet("color: #ff4d4f; font-size: 12px;");
+        lbl->setVisible(false);
+        return lbl;
+    };
+
+    // 提示信息
+    auto* tipLabel = new QLabel(
+        "用户 PIN 已锁定，需要使用管理员 PIN 进行解锁并重置用户 PIN。", dialog);
+    tipLabel->setStyleSheet("color: #faad14; font-size: 13px; padding: 8px 0;");
+    tipLabel->setWordWrap(true);
+    mainLayout->addWidget(tipLabel);
+    mainLayout->addSpacing(8);
+
+    // ---- 管理员PIN码（必填）----
+    mainLayout->addWidget(makeRequired("管理员 PIN"));
     auto* adminPinEdit = new ElaLineEdit(dialog);
+    UiHelper::styleLineEdit(adminPinEdit);
     adminPinEdit->setEchoMode(QLineEdit::Password);
-    formLayout->addRow("管理员 PIN:", adminPinEdit);
+    adminPinEdit->setPlaceholderText("请输入管理员 PIN 码");
+    mainLayout->addWidget(adminPinEdit);
+    mainLayout->addSpacing(12);
 
+    // ---- 新用户PIN码（必填）----
+    mainLayout->addWidget(makeRequired("新用户 PIN"));
     auto* newUserPinEdit = new ElaLineEdit(dialog);
+    UiHelper::styleLineEdit(newUserPinEdit);
     newUserPinEdit->setEchoMode(QLineEdit::Password);
-    formLayout->addRow("新用户 PIN:", newUserPinEdit);
-    mainLayout->addLayout(formLayout);
+    newUserPinEdit->setPlaceholderText("请输入新的用户 PIN 码（至少6位）");
+    mainLayout->addWidget(newUserPinEdit);
 
+    auto* pinLenHint = makeHint("PIN 码至少需要6位");
+    mainLayout->addWidget(pinLenHint);
+    mainLayout->addSpacing(8);
+
+    // ---- 确认新用户PIN码（必填）----
+    mainLayout->addWidget(makeRequired("确认新用户 PIN"));
+    auto* confirmPinEdit = new ElaLineEdit(dialog);
+    UiHelper::styleLineEdit(confirmPinEdit);
+    confirmPinEdit->setEchoMode(QLineEdit::Password);
+    confirmPinEdit->setPlaceholderText("请再次输入新用户 PIN 码");
+    mainLayout->addWidget(confirmPinEdit);
+
+    auto* confirmHint = makeHint("两次输入的 PIN 码不一致");
+    mainLayout->addWidget(confirmHint);
+    mainLayout->addSpacing(16);
+
+    // ---- 分隔线 ----
+    mainLayout->addWidget(UiHelper::createDivider(dialog));
+
+    // ---- 按钮 ----
     auto* btnLayout = new QHBoxLayout;
     btnLayout->addStretch();
     auto* cancelBtn = new ElaPushButton("取消", dialog);
-    auto* okBtn = new ElaPushButton("确定", dialog);
+    UiHelper::styleDefaultButton(cancelBtn);
+    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
     btnLayout->addWidget(cancelBtn);
+    auto* okBtn = new ElaPushButton("确定", dialog);
+    UiHelper::stylePrimaryButton(okBtn);
+    okBtn->setEnabled(false);
+    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
     btnLayout->addWidget(okBtn);
     mainLayout->addLayout(btnLayout);
 
-    connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
-    connect(cancelBtn, &ElaPushButton::clicked, dialog, &QDialog::reject);
+    // ---- 实时校验 ----
+    auto validateInputs = [=]() {
+        const QString newPin = newUserPinEdit->text();
+        const QString confirmPin = confirmPinEdit->text();
+
+        // PIN 长度提示
+        bool pinTooShort = !newPin.isEmpty() && newPin.length() < 6;
+        pinLenHint->setVisible(pinTooShort);
+
+        // 确认码一致性检查
+        confirmHint->setVisible(!confirmPin.isEmpty() && newPin != confirmPin);
+
+        bool valid = !adminPinEdit->text().isEmpty()
+                  && newPin.length() >= 6
+                  && !confirmPin.isEmpty()
+                  && newPin == confirmPin;
+        okBtn->setEnabled(valid);
+    };
+
+    connect(adminPinEdit, &ElaLineEdit::textChanged, dialog, validateInputs);
+    connect(newUserPinEdit, &ElaLineEdit::textChanged, dialog, validateInputs);
+    connect(confirmPinEdit, &ElaLineEdit::textChanged, dialog, validateInputs);
 
     if (dialog->exec() != QDialog::Accepted) {
         dialog->deleteLater();
@@ -455,7 +562,7 @@ void AppListView::onUnlockPin(const QString& appName) {
     if (!result.isOk()) {
         MessageBox::error(this, "解锁 PIN 失败", result.error());
     } else {
-        MessageBox::info(this, "成功", "PIN 已解锁");
+        MessageBox::info(this, "成功", "用户 PIN 已解锁并重置");
         refreshApps();
     }
 }

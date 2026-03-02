@@ -84,6 +84,7 @@ public:
     skf::PFN_SKF_VerifyPIN VerifyPIN = nullptr;
     skf::PFN_SKF_ChangePIN ChangePIN = nullptr;
     skf::PFN_SKF_UnblockPIN UnblockPIN = nullptr;
+    skf::PFN_SKF_GetPINInfo GetPINInfo = nullptr;
 
     //=== 容器管理函数指针 (6 个) ===
 

@@ -138,6 +138,16 @@ public:
     virtual Result<int> getRetryCount(const QString& devName, const QString& appName,
                                       const QString& role, const QString& pin) = 0;
 
+    /**
+     * @brief 获取 PIN 信息（对应 SKF 7.2.5 SKF_GetPINInfo）
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param role 角色（"admin" 或 "user"）
+     * @return PIN 信息（最大重试次数、剩余重试次数、是否默认PIN）
+     */
+    virtual Result<PinInfo> getPinInfo(const QString& devName, const QString& appName,
+                                       const QString& role) = 0;
+
     //=== 容器管理 ===
 
     /**

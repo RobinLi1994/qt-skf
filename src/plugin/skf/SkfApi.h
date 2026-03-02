@@ -207,6 +207,18 @@ using PFN_SKF_ChangePIN = ULONG(SKF_API*)(HAPPLICATION hApplication, ULONG ulPIN
 using PFN_SKF_UnblockPIN = ULONG(SKF_API*)(HAPPLICATION hApplication, LPCSTR szAdminPIN, LPCSTR szNewUserPIN,
                                            PULONG pulRetryCount);
 
+/**
+ * @brief 获取 PIN 信息 (7.2.5)
+ * @param hApplication 应用句柄
+ * @param ulPINType PIN 类型（0=管理员，1=用户）
+ * @param pulMaxRetryCount [OUT] 最大重试次数
+ * @param pulRemainRetryCount [OUT] 当前剩余重试次数，为0时表示已锁定
+ * @param pbDefaultPin [OUT] 是否为出厂默认 PIN 码
+ */
+using PFN_SKF_GetPINInfo = ULONG(SKF_API*)(HAPPLICATION hApplication, ULONG ulPINType,
+                                           PULONG pulMaxRetryCount, PULONG pulRemainRetryCount,
+                                           BOOL* pbDefaultPin);
+
 //=== 容器管理函数指针类型 ===
 
 /**

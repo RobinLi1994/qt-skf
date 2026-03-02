@@ -861,6 +861,46 @@ Result<int> SkfPlugin::getRetryCount(const QString& devName, const QString& appN
     return Result<int>::ok(static_cast<int>(retryCount));
 }
 
+Result<PinInfo> SkfPlugin::getPinInfo(const QString& devName, const QString& appName,
+                                       const QString& role) {
+    QMutexLocker locker(&mutex_);
+
+    auto appResult = openAppHandle(devName, appName);
+    if (appResult.isErr()) {
+        return Result<PinInfo>::err(appResult.error());
+    }
+
+    if (!lib_->GetPINInfo) {
+        closeAppHandle(devName, appName);
+        return Result<PinInfo>::err(
+            Error(Error::PluginLoadFailed, "SKF_GetPINInfo 函数不可用", "SkfPlugin::getPinInfo"));
+    }
+
+    skf::ULONG pinType = (role.toLower() == "admin") ? 0 : 1;
+    skf::ULONG maxRetry = 0;
+    skf::ULONG remainRetry = 0;
+    skf::BOOL defaultPin = 0;
+
+    skf::ULONG ret = lib_->GetPINInfo(appResult.value(), pinType, &maxRetry, &remainRetry, &defaultPin);
+    closeAppHandle(devName, appName);
+
+    if (ret != skf::SAR_OK) {
+        return Result<PinInfo>::err(Error::fromSkf(ret, "SKF_GetPINInfo"));
+    }
+
+    PinInfo info;
+    info.maxRetryCount = static_cast<int>(maxRetry);
+    info.remainRetryCount = static_cast<int>(remainRetry);
+    info.isDefaultPin = (defaultPin != 0);
+
+    qDebug() << "[getPinInfo] role:" << role
+             << "maxRetry:" << info.maxRetryCount
+             << "remainRetry:" << info.remainRetryCount
+             << "defaultPin:" << info.isDefaultPin;
+
+    return Result<PinInfo>::ok(info);
+}
+
 //=== 容器管理 ===
 
 Result<QList<ContainerInfo>> SkfPlugin::enumContainers(const QString& devName, const QString& appName) {
