@@ -169,14 +169,34 @@ cat > "${DIST_DIR}/安装说明.txt" << 'README'
 README
 
 # ==============================================================================
-# 6. 创建 DMG
+# 6. 创建 DMG（标准拖拽安装窗口：左边 .app，右边 Applications）
 # ==============================================================================
 echo "--- Step 6: Create DMG ---"
 rm -f "${DMG_NAME}"
-hdiutil create -volname "${APP_NAME}" \
-    -srcfolder "${DIST_DIR}" \
-    -ov -format UDZO \
-    "${DMG_NAME}"
+
+if command -v create-dmg &>/dev/null; then
+    # 使用 create-dmg 生成带拖拽安装窗口的 DMG
+    # --no-internet-enable: 避免已弃用的 internet-enable 选项报错
+    # create-dmg 返回 exit code 2 表示 DMG 已创建但未签名（ad-hoc 场景正常）
+    create-dmg \
+        --volname "${APP_NAME}" \
+        --window-pos 200 120 \
+        --window-size 660 400 \
+        --icon-size 100 \
+        --icon "${APP_NAME}.app" 160 185 \
+        --app-drop-link 500 185 \
+        --no-internet-enable \
+        "${DMG_NAME}" \
+        "${DIST_DIR}/${APP_NAME}.app" \
+        || test $? -eq 2
+else
+    echo "WARN: create-dmg not found, falling back to hdiutil"
+    ln -sfn /Applications "${DIST_DIR}/Applications"
+    hdiutil create -volname "${APP_NAME}" \
+        -srcfolder "${DIST_DIR}" \
+        -ov -format UDZO \
+        "${DMG_NAME}"
+fi
 
 echo ""
 echo "==> Package created: ${DMG_NAME} (arch=${ARCH})"

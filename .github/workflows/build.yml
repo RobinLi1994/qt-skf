@@ -132,6 +132,9 @@ jobs:
         if: inputs.skip_tests != true
         run: cd build && ctest --output-on-failure -j$(sysctl -n hw.ncpu)
 
+      - name: Install create-dmg
+        run: brew install create-dmg
+
       - name: Package
         run: bash scripts/package_mac.sh
         env:
