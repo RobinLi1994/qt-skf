@@ -5,8 +5,6 @@
 
 #include "ModulePage.h"
 
-#include <QFileDialog>
-#include <QFileInfo>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QVBoxLayout>
@@ -17,6 +15,7 @@
 
 #include "gui/UiHelper.h"
 #include "config/Config.h"
+#include "gui/dialogs/AddModuleDialog.h"
 #include "gui/dialogs/MessageBox.h"
 #include "plugin/PluginManager.h"
 
@@ -77,23 +76,19 @@ void ModulePage::connectSignals() {
 }
 
 void ModulePage::onAddModule() {
-    QString filter = "SKF 库文件 (*.dll *.dylib *.so);;所有文件 (*)";
-    QString filePath = QFileDialog::getOpenFileName(this, "选择 SKF 库文件", QString(), filter);
-    if (filePath.isEmpty()) {
+    AddModuleDialog dialog(this);
+    if (dialog.exec() != QDialog::Accepted) {
         return;
     }
 
-    QFileInfo fi(filePath);
-    QString name = fi.completeBaseName();
-    if (name.startsWith("lib")) {
-        name = name.mid(3);
-    }
+    QString name = dialog.moduleName();
+    QString path = dialog.modulePath();
 
-    auto result = PluginManager::instance().registerPlugin(name, filePath);
+    auto result = PluginManager::instance().registerPlugin(name, path);
     if (!result.isOk()) {
         MessageBox::error(this, "添加模块失败", result.error());
     } else {
-        Config::instance().setModPath(name, filePath);
+        Config::instance().setModPath(name, path);
         Config::instance().save();
     }
 }
