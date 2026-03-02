@@ -110,8 +110,6 @@ package:windows-amd64:
       - build/_deps
     policy: pull-push
   before_script:
-    # VS2019 Community 捆绑的 cmake
-    - '$env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" + $env:PATH'
     - cmake --version
     - windeployqt --version
   script:
