@@ -110,11 +110,13 @@ package:windows-amd64:
       - build/_deps
     policy: pull-push
   before_script:
+    # 将 Qt bin 加入 PATH（windeployqt、qmake 等工具）
+    - '$env:PATH = "C:\Qt\6.10.2\msvc2022_64\bin;" + $env:PATH'
     - cmake --version
     - windeployqt --version
   script:
-    # Step 1: 构建 (QT_DIR / OPENSSL_ROOT_DIR 由 Runner 环境变量注入)
-    - cmake -B build -DCMAKE_BUILD_TYPE="$env:BUILD_TYPE" -DCMAKE_PREFIX_PATH="$env:QT_DIR" -DOPENSSL_ROOT_DIR="$env:OPENSSL_ROOT_DIR"
+    # Step 1: 构建
+    - cmake -B build -DCMAKE_BUILD_TYPE="$env:BUILD_TYPE" -DCMAKE_PREFIX_PATH="C:\Qt\6.10.2\msvc2022_64" -DOPENSSL_ROOT_DIR="C:\Qt\Tools\OpenSSLv3\Win_x64"
     - cmake --build build --config "$env:BUILD_TYPE" -j $env:NUMBER_OF_PROCESSORS
     # Step 2: 打包 (GitLab 自动注入 CI=true，PKG_ARCH 已在 variables 中设置)
     - powershell -ExecutionPolicy Bypass -File scripts/package_win.ps1
