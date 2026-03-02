@@ -110,10 +110,9 @@ package:windows-amd64:
       - build/_deps
     policy: pull-push
   before_script:
-    - '$env:PATH = "C:\Qt\6.10.2\msvc2022_64\bin;C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" + $env:PATH'
+    - '$env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\2019\Community\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" + $env:PATH'
     - cmake --version
-    - 'Write-Host "--- Searching for windeployqt.exe ---"; Get-ChildItem -Path "C:\Qt","C:\Program Files\Qt","C:\tools" -Recurse -Filter "windeployqt.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName'
-    - windeployqt --version
+    - '& "C:\Qt\6.10.2\msvc2022_64\bin\windeployqt.exe" --version'
   script:
     # Step 1: 构建
     - cmake -B build -DCMAKE_BUILD_TYPE="$env:BUILD_TYPE" -DCMAKE_PREFIX_PATH="C:\Qt\6.10.2\msvc2022_64" -DOPENSSL_ROOT_DIR="C:\Qt\Tools\OpenSSLv3\Win_x64"

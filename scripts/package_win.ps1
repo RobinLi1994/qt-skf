@@ -60,9 +60,12 @@ Copy-Item $Binary -Destination $DistDir
 # 3. windeployqt (打包 Qt 依赖)
 # ==============================================================================
 Write-Host "--- Step 3: Deploy Qt Dependencies ---"
+$WinDeployQtExe = "C:\Qt\6.10.2\msvc2022_64\bin\windeployqt.exe"
 $WinDeployQt = Get-Command windeployqt -ErrorAction SilentlyContinue
 if ($WinDeployQt) {
     & windeployqt "${DistDir}/${AppName}.exe"
+} elseif (Test-Path $WinDeployQtExe) {
+    & $WinDeployQtExe "${DistDir}/${AppName}.exe"
 } else {
     Write-Host "WARN: windeployqt not found, skipping Qt dependency bundling"
 }
