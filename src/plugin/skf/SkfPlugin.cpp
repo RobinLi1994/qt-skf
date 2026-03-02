@@ -242,6 +242,30 @@ Result<skf::HAPPLICATION> SkfPlugin::openAppHandle(const QString& devName, const
             Error(Error::PluginLoadFailed, "SKF_OpenApplication 函数不可用", "SkfPlugin::openAppHandle"));
     }
 
+    // 先枚举应用列表，检查目标应用是否存在（防止厂商库在应用不存在时崩溃）
+    if (lib_->EnumApplication) {
+        skf::ULONG enumSize = 0;
+        skf::ULONG enumRet = lib_->EnumApplication(devResult.value(), nullptr, &enumSize);
+        if (enumRet == skf::SAR_OK && enumSize > 0) {
+            QByteArray enumBuf(static_cast<int>(enumSize), '\0');
+            enumRet = lib_->EnumApplication(devResult.value(), enumBuf.data(), &enumSize);
+            if (enumRet == skf::SAR_OK) {
+                QStringList appNames = parseNameList(enumBuf.constData(), enumSize);
+                if (!appNames.contains(appName)) {
+                    qWarning() << "[openAppHandle] 应用不存在:" << appName
+                               << ", 设备上的应用列表:" << appNames;
+                    return Result<skf::HAPPLICATION>::err(
+                        Error::fromSkf(skf::SAR_APPLICATION_NOT_EXISTS, "SKF_OpenApplication"));
+                }
+            }
+        } else if (enumRet == skf::SAR_OK && enumSize == 0) {
+            // 设备上没有任何应用
+            qWarning() << "[openAppHandle] 设备上没有任何应用, 无法打开:" << appName;
+            return Result<skf::HAPPLICATION>::err(
+                Error::fromSkf(skf::SAR_APPLICATION_NOT_EXISTS, "SKF_OpenApplication"));
+        }
+    }
+
     skf::HAPPLICATION hApp = nullptr;
     QByteArray appBytes = appName.toLocal8Bit();
     skf::ULONG ret = lib_->OpenApplication(devResult.value(), appBytes.constData(), &hApp);
