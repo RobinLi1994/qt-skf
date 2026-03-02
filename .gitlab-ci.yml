@@ -97,28 +97,28 @@ package:macos-arm64:
 # Windows AMD64 (x86_64)
 # 产物: wekey-skf-windows-amd64.zip
 # ==============================================================================
-#package:windows-amd64:
-#  stage: package
-#  tags:
-#    - windows
-#  variables:
-#    PKG_ARCH: "amd64"
-#  cache:
-#    key: cmake-deps-windows-amd64-$CI_COMMIT_REF_SLUG
-#    paths:
-#      - build/_deps
-#    policy: pull-push
-#  before_script:
-#    - cmake --version
-#    - windeployqt --version
-#  script:
-#    # Step 1: 构建
-#    - cmake -B build -DCMAKE_BUILD_TYPE=$env:BUILD_TYPE -DOPENSSL_ROOT_DIR="C:\Program Files\OpenSSL"
-#    - cmake --build build --config $env:BUILD_TYPE -j $env:NUMBER_OF_PROCESSORS
-#    # Step 2: 打包 (GitLab 自动注入 CI=true，PKG_ARCH 已在 variables 中设置)
-#    - powershell -ExecutionPolicy Bypass -File scripts/package_win.ps1
-#  artifacts:
-#    name: wekey-skf-windows-amd64-$CI_COMMIT_SHORT_SHA
-#    paths:
-#      - wekey-skf-windows-amd64.zip
-#    expire_in: 30 days
+package:windows-amd64:
+  stage: package
+  tags:
+    - windows
+  variables:
+    PKG_ARCH: "amd64"
+  cache:
+    key: cmake-deps-windows-amd64-$CI_COMMIT_REF_SLUG
+    paths:
+      - build/_deps
+    policy: pull-push
+  before_script:
+    - cmake --version
+    - windeployqt --version
+  script:
+    # Step 1: 构建
+    - cmake -B build -DCMAKE_BUILD_TYPE=$env:BUILD_TYPE -DOPENSSL_ROOT_DIR="C:\Program Files\OpenSSL"
+    - cmake --build build --config $env:BUILD_TYPE -j $env:NUMBER_OF_PROCESSORS
+    # Step 2: 打包 (GitLab 自动注入 CI=true，PKG_ARCH 已在 variables 中设置)
+    - powershell -ExecutionPolicy Bypass -File scripts/package_win.ps1
+  artifacts:
+    name: wekey-skf-windows-amd64-$CI_COMMIT_SHORT_SHA
+    paths:
+      - wekey-skf-windows-amd64.zip
+    expire_in: 30 days
