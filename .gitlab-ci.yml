@@ -110,7 +110,9 @@ package:windows-amd64:
       - build/_deps
     policy: pull-push
   before_script:
-    # VS2022 BuildTools 捆绑的 cmake，使用反斜杠路径
+    # 诊断：确认 cmake.exe 是否对当前账户可见
+    - 'Test-Path "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin\cmake.exe"'
+    - 'Get-ChildItem -Path "C:\Program Files", "C:\Program Files (x86)" -Recurse -Filter "cmake.exe" -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName'
     - '$env:PATH = "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;" + $env:PATH'
     - cmake --version
     - windeployqt --version
