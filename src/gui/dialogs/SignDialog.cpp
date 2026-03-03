@@ -78,7 +78,7 @@ void SignDialog::onCopySignature() {
 }
 
 void SignDialog::onVerify() {
-    QString data = dataEdit_->toPlainText().trimmed();
+    QString rawText = dataEdit_->toPlainText().trimmed();
     QString sigText = verifyEdit_->toPlainText().trimmed();
 
     if (data.isEmpty() || sigText.isEmpty()) {
