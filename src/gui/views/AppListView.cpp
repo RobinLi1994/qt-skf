@@ -102,6 +102,7 @@ void AppListView::refreshApps() {
     auto result = AppService::instance().enumApps(devName_);
     if (!result.isOk()) {
         refreshing_ = false;
+        MessageBox::error(this, "枚举应用失败", result.error());
         return;
     }
 
