@@ -21,11 +21,14 @@
 
 namespace wekey {
 
-CreateAppDialog::CreateAppDialog(QWidget* parent) : QDialog(parent) {
+CreateAppDialog::CreateAppDialog(const QString& defaultAppName, QWidget* parent) : QDialog(parent) {
     setupUi();
     setWindowTitle("创建应用");
     resize(480, 0);
     UiHelper::styleDialog(this);
+    if (!defaultAppName.isEmpty()) {
+        nameEdit_->setText(defaultAppName);
+    }
 }
 
 void CreateAppDialog::setupUi() {

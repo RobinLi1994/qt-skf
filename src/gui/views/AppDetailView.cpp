@@ -23,6 +23,7 @@
 #include <ElaText.h>
 
 #include "gui/UiHelper.h"
+#include "config/Config.h"
 #include "core/container/ContainerService.h"
 #include "core/crypto/CertService.h"
 #include "core/file/FileService.h"
@@ -286,6 +287,23 @@ void AppDetailView::onCreateContainer() {
     auto* nameEdit = new ElaLineEdit(dialog);
     UiHelper::styleLineEdit(nameEdit);
     nameEdit->setPlaceholderText("请输入容器名称");
+    // 默认容器名：仅在列表中不存在时才预填
+    const QString cfgContainer = Config::instance().defaultContainerName();
+    if (!cfgContainer.isEmpty()) {
+        auto containersResult = ContainerService::instance().enumContainers(devName_, appName_);
+        bool exists = false;
+        if (containersResult.isOk()) {
+            for (const auto& c : containersResult.value()) {
+                if (c.containerName == cfgContainer) {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+        if (!exists) {
+            nameEdit->setText(cfgContainer);
+        }
+    }
     mainLayout->addWidget(nameEdit);
     mainLayout->addSpacing(16);
 
@@ -302,7 +320,7 @@ void AppDetailView::onCreateContainer() {
 
     auto* okBtn = new ElaPushButton("确定", dialog);
     UiHelper::stylePrimaryButton(okBtn);
-    okBtn->setEnabled(false);
+    okBtn->setEnabled(!nameEdit->text().trimmed().isEmpty());
     connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
     btnLayout->addWidget(okBtn);
     mainLayout->addLayout(btnLayout);

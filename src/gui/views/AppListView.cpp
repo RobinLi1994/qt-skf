@@ -23,6 +23,7 @@
 #include <ElaText.h>
 
 #include "gui/UiHelper.h"
+#include "config/Config.h"
 #include "core/application/AppService.h"
 #include "gui/dialogs/CreateAppDialog.h"
 #include "gui/dialogs/LoginDialog.h"
@@ -193,7 +194,26 @@ void AppListView::onCreateApp() {
         return;
     }
 
-    CreateAppDialog dialog(this);
+    // 默认应用名：仅在列表中不存在时才预填
+    QString defaultName;
+    const QString cfgDefault = Config::instance().defaultAppName();
+    if (!cfgDefault.isEmpty()) {
+        auto appsResult = AppService::instance().enumApps(devName_);
+        bool exists = false;
+        if (appsResult.isOk()) {
+            for (const auto& app : appsResult.value()) {
+                if (app.appName == cfgDefault) {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+        if (!exists) {
+            defaultName = cfgDefault;
+        }
+    }
+
+    CreateAppDialog dialog(defaultName, this);
     if (dialog.exec() != QDialog::Accepted) {
         return;
     }
