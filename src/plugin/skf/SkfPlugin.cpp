@@ -389,10 +389,16 @@ Result<QList<DeviceInfo>> SkfPlugin::enumDevices(bool /*login*/) {
     QByteArray buffer(static_cast<int>(size), '\0');
     skf::ULONG ret = lib_->EnumDev(1, buffer.data(), &size);
     if (ret != skf::SAR_OK) {
-        // 缓冲区不够，回退到双次调用
+        qWarning() << "[enumDevices] EnumDev(1, buf, 4096) 失败, ret:" << Qt::hex << ret
+                   << "size after call:" << size
+                   << "- 尝试双次调用";
+        // 回退到双次调用（先用 nullptr 查询所需缓冲区大小）
         size = 0;
         ret = lib_->EnumDev(1, nullptr, &size);
+        qDebug() << "[enumDevices] EnumDev(1, nullptr, &size) ret:" << Qt::hex << ret
+                 << "required size:" << size;
         if (ret != skf::SAR_OK) {
+            qWarning() << "[enumDevices] 双次调用第一步也失败, ret:" << Qt::hex << ret;
             return Result<QList<DeviceInfo>>::err(Error::fromSkf(ret, "SKF_EnumDev"));
         }
         if (size == 0) {
