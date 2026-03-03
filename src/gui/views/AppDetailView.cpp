@@ -31,6 +31,7 @@
 #include "gui/dialogs/CertDetailDialog.h"
 #include "gui/dialogs/ImportCertDialog.h"
 #include "gui/dialogs/MessageBox.h"
+#include "gui/dialogs/SignDialog.h"
 
 namespace wekey {
 
@@ -121,7 +122,7 @@ void AppDetailView::setupContainerTab() {
     containerTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
     containerTable_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
     containerTable_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
-    containerTable_->horizontalHeader()->resizeSection(4, 350);
+    containerTable_->horizontalHeader()->resizeSection(4, 420);
     UiHelper::styleTable(containerTable_);
     layout->addWidget(containerTable_, 1);
 
@@ -234,6 +235,17 @@ void AppDetailView::refreshContainers() {
         } else {
             auto* exportCertLink = UiHelper::createDisabledLink(ElaIconType::FileCircleCheck, "查看证书");
             actionLayout->addWidget(exportCertLink);
+        }
+
+        // 只有已生成密钥才可以签名
+        if (c.keyGenerated) {
+            auto* signLink = UiHelper::createActionLink(ElaIconType::FileSignature, "签名");
+            connect(signLink, &QLabel::linkActivated, this,
+                    [this, cn = c.containerName]() { onSign(cn); });
+            actionLayout->addWidget(signLink);
+        } else {
+            auto* signLink = UiHelper::createDisabledLink(ElaIconType::FileSignature, "签名");
+            actionLayout->addWidget(signLink);
         }
 
         auto* deleteLink = UiHelper::createDangerLink(ElaIconType::TrashCan, "删除");
@@ -394,6 +406,11 @@ void AppDetailView::onImportCert(const QString& containerName) {
 
 void AppDetailView::onExportCert(const QString& containerName) {
     CertDetailDialog dialog(devName_, appName_, containerName, this);
+    dialog.exec();
+}
+
+void AppDetailView::onSign(const QString& containerName) {
+    SignDialog dialog(devName_, appName_, containerName, this);
     dialog.exec();
 }
 

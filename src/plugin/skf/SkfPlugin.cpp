@@ -951,10 +951,11 @@ Result<QList<ContainerInfo>> SkfPlugin::enumContainers(const QString& devName, c
             if (lib_->OpenContainer(appResult.value(), nameBytes.constData(), &hContainer) == skf::SAR_OK) {
                 skf::ULONG containerType = 0;
                 if (lib_->GetContainerType(hContainer, &containerType) == skf::SAR_OK) {
-                    info.keyGenerated = true;
                     if (containerType == 1) {
+                        info.keyGenerated = true;
                         info.keyType = ContainerInfo::KeyType::RSA;
                     } else if (containerType == 2) {
+                        info.keyGenerated = true;
                         info.keyType = ContainerInfo::KeyType::SM2;
                     }
                 }
@@ -2423,43 +2424,241 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
                                 const QByteArray& data, const QByteArray& signature) {
     QMutexLocker locker(&mutex_);
 
-    // 需要导出公钥来验签
+    qDebug() << "[verify] devName:" << devName << "appName:" << appName
+             << "containerName:" << containerName
+             << "dataSize:" << data.size() << "signatureSize:" << signature.size();
+
+    // 打开容器
     auto containerResult = openContainerHandle(devName, appName, containerName);
     if (containerResult.isErr()) {
+        qWarning() << "[verify] 打开容器失败:" << containerResult.error().message();
         return Result<bool>::err(containerResult.error());
     }
 
+    // 获取容器类型（1=RSA, 2=SM2），与 sign 保持一致
+    if (!lib_->GetContainerType) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<bool>::err(
+            Error(Error::PluginLoadFailed, "SKF_GetContainerType 函数不可用", "SkfPlugin::verify"));
+    }
+    skf::ULONG containerType = 0;
+    skf::ULONG ret = lib_->GetContainerType(containerResult.value(), &containerType);
+    if (ret != skf::SAR_OK) {
+        closeContainerHandle(devName, appName, containerName);
+        qWarning() << "[verify] GetContainerType 失败, ret:" << Qt::hex << ret;
+        return Result<bool>::err(Error::fromSkf(ret, "SKF_GetContainerType"));
+    }
+    qDebug() << "[verify] containerType:" << containerType << "(1=RSA, 2=SM2)";
+
+    const bool isSm2 = (containerType == 2);
+
+    // 打开设备句柄（DigestInit 需要）
+    auto devResult = openDevice(devName);
+    if (devResult.isErr()) {
+        closeContainerHandle(devName, appName, containerName);
+        qWarning() << "[verify] 打开设备失败:" << devResult.error().message();
+        return Result<bool>::err(devResult.error());
+    }
+
+    if (!isSm2) {
+        // === RSA 验签：导出公钥 + SHA-256 DigestInfo + RSAVerify ===
+        if (!lib_->RSAVerify) {
+            closeContainerHandle(devName, appName, containerName);
+            closeDevice(devName);
+            return Result<bool>::err(
+                Error(Error::PluginLoadFailed, "SKF_RSAVerify 函数不可用", "SkfPlugin::verify"));
+        }
+
+        // 步骤1：导出签名公钥（与 sign 中 RSASignData 使用同一容器密钥对）
+        if (!lib_->ExportPublicKey) {
+            closeContainerHandle(devName, appName, containerName);
+            closeDevice(devName);
+            return Result<bool>::err(
+                Error(Error::PluginLoadFailed, "SKF_ExportPublicKey 函数不可用", "SkfPlugin::verify"));
+        }
+        skf::RSAPUBLICKEYBLOB rsaPubKey;
+        std::memset(&rsaPubKey, 0, sizeof(rsaPubKey));
+        skf::ULONG rsaPubKeyLen = sizeof(rsaPubKey);
+        ret = lib_->ExportPublicKey(containerResult.value(), true,
+            reinterpret_cast<skf::BYTE*>(&rsaPubKey), &rsaPubKeyLen);
+        closeContainerHandle(devName, appName, containerName);
+        if (ret != skf::SAR_OK) {
+            closeDevice(devName);
+            qWarning() << "[verify] RSA ExportPublicKey 失败, ret:" << Qt::hex << ret;
+            return Result<bool>::err(Error::fromSkf(ret, "SKF_ExportPublicKey"));
+        }
+        qDebug() << "[verify] RSA 公钥导出成功, bitLen:" << rsaPubKey.bitLen;
+
+        // 步骤2：SHA-256 哈希（与 sign 完全一致：不需要公钥和 ID）
+        if (!lib_->DigestInit || !lib_->Digest) {
+            closeDevice(devName);
+            return Result<bool>::err(
+                Error(Error::PluginLoadFailed, "SKF_DigestInit/Digest 函数不可用", "SkfPlugin::verify"));
+        }
+        skf::HANDLE hHash = nullptr;
+        ret = lib_->DigestInit(
+            devResult.value(), skf::SGD_SHA256,
+            nullptr,   // RSA 不需要公钥
+            nullptr,   // RSA 不需要 ID
+            0, &hHash);
+        if (ret != skf::SAR_OK || !hHash) {
+            closeDevice(devName);
+            qWarning() << "[verify] RSA DigestInit(SHA256) 失败, ret:" << Qt::hex << ret;
+            return Result<bool>::err(Error::fromSkf(ret, "SKF_DigestInit(SHA256)"));
+        }
+        QByteArray digest(32, 0);
+        skf::ULONG digestLen = 32;
+        ret = lib_->Digest(hHash,
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(data.constData())),
+            static_cast<skf::ULONG>(data.size()),
+            reinterpret_cast<skf::BYTE*>(digest.data()), &digestLen);
+        if (ret != skf::SAR_OK) {
+            closeDevice(devName);
+            qWarning() << "[verify] RSA Digest(SHA256) 失败, ret:" << Qt::hex << ret;
+            return Result<bool>::err(Error::fromSkf(ret, "SKF_Digest(SHA256)"));
+        }
+        digest.resize(static_cast<int>(digestLen));
+        qDebug() << "[verify] RSA SHA-256 digest(hex):" << digest.toHex();
+
+        // 步骤3：构建 PKCS#1 v1.5 DigestInfo（与 sign 完全一致）
+        static const unsigned char SHA256_DIGEST_INFO_PREFIX[] = {
+            0x30, 0x31,
+            0x30, 0x0D,
+            0x06, 0x09, 0x60, 0x86, 0x48, 0x01, 0x65,
+            0x03, 0x04, 0x02, 0x01,
+            0x05, 0x00,
+            0x04, 0x20
+        };
+        QByteArray digestInfo;
+        digestInfo.append(reinterpret_cast<const char*>(SHA256_DIGEST_INFO_PREFIX),
+                          sizeof(SHA256_DIGEST_INFO_PREFIX));
+        digestInfo.append(digest);
+        qDebug() << "[verify] RSA DigestInfo length:" << digestInfo.size();
+
+        // 步骤4：RSAVerify（ulSignLen 必须等于模长 bitLen/8）
+        skf::ULONG modLen = rsaPubKey.bitLen / 8;
+        qDebug() << "[verify] RSA 模长:" << modLen << "签名长度:" << signature.size();
+        if (static_cast<skf::ULONG>(signature.size()) != modLen) {
+            closeDevice(devName);
+            qWarning() << "[verify] RSA 签名长度" << signature.size()
+                       << "不等于模长" << modLen;
+            return Result<bool>::ok(false);
+        }
+
+        ret = lib_->RSAVerify(
+            devResult.value(), &rsaPubKey,
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(digestInfo.constData())),
+            static_cast<skf::ULONG>(digestInfo.size()),
+            const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(signature.constData())),
+            static_cast<skf::ULONG>(signature.size()));
+        closeDevice(devName);
+
+        qDebug() << "[verify] RSAVerify ret:" << Qt::hex << ret
+                 << (ret == skf::SAR_OK ? "-> 验签成功" : "-> 验签失败");
+
+        if (ret != skf::SAR_OK) {
+            return Result<bool>::ok(false);
+        }
+        return Result<bool>::ok(true);
+    }
+
+    // === SM2 验签 ===
     if (!lib_->ECCVerify) {
         closeContainerHandle(devName, appName, containerName);
+        closeDevice(devName);
         return Result<bool>::err(
             Error(Error::PluginLoadFailed, "SKF_ECCVerify 函数不可用", "SkfPlugin::verify"));
     }
 
-    // 需要设备句柄和公钥进行验签
-    auto devResult = openDevice(devName);
-    if (devResult.isErr()) {
-        closeContainerHandle(devName, appName, containerName);
-        return Result<bool>::err(devResult.error());
-    }
-
-    // 从签名数据中恢复签名结构
-    skf::ECCSIGNATUREBLOB sigBlob;
-    std::memset(&sigBlob, 0, sizeof(sigBlob));
-    if (static_cast<size_t>(signature.size()) >= sizeof(sigBlob)) {
-        std::memcpy(&sigBlob, signature.constData(), sizeof(sigBlob));
-    }
-
-    // 注意：实际使用需要先导出公钥，这里简化处理
+    // 步骤1：导出签名公钥（与 sign 完全一致）
     skf::ECCPUBLICKEYBLOB pubKey;
     std::memset(&pubKey, 0, sizeof(pubKey));
+    skf::ULONG pubKeyLen = sizeof(pubKey);
+    if (lib_->ExportPublicKey) {
+        ret = lib_->ExportPublicKey(containerResult.value(), true,
+            reinterpret_cast<skf::BYTE*>(&pubKey), &pubKeyLen);
+        if (ret != skf::SAR_OK) {
+            qWarning() << "[verify] ExportPublicKey 失败, ret:" << Qt::hex << ret
+                       << "- 将使用空公钥（SM2 预处理将不包含公钥）";
+            std::memset(&pubKey, 0, sizeof(pubKey));
+        } else {
+            qDebug() << "[verify] 导出公钥成功, bitLen:" << pubKey.bitLen;
+        }
+    } else {
+        qWarning() << "[verify] ExportPublicKey 不可用";
+    }
 
-    skf::ULONG ret = lib_->ECCVerify(
-        devResult.value(), &pubKey,
+    // 步骤2：DER 解码签名 → ECCSIGNATUREBLOB（与 encodeEccSignatureDer 对称）
+    skf::ECCSIGNATUREBLOB sigBlob;
+    std::memset(&sigBlob, 0, sizeof(sigBlob));
+    {
+        const unsigned char* p = reinterpret_cast<const unsigned char*>(signature.constData());
+        ECDSA_SIG* ecSig = d2i_ECDSA_SIG(nullptr, &p, signature.size());
+        if (!ecSig) {
+            closeContainerHandle(devName, appName, containerName);
+            closeDevice(devName);
+            qWarning() << "[verify] DER 签名解码失败, signature(hex):" << signature.toHex();
+            return Result<bool>::err(
+                Error(Error::InvalidParam, "签名 DER 解码失败", "SkfPlugin::verify"));
+        }
+        const BIGNUM* r = ECDSA_SIG_get0_r(ecSig);
+        const BIGNUM* s = ECDSA_SIG_get0_s(ecSig);
+        int rLen = BN_num_bytes(r);
+        int sLen = BN_num_bytes(s);
+        qDebug() << "[verify] DER 解码成功: r bytes=" << rLen << "s bytes=" << sLen;
+        // 对称填充到 64 字节数组的后 32 字节（与 encodeEccSignatureDer 中 eccSig.r+32 一致）
+        BN_bn2bin(r, reinterpret_cast<unsigned char*>(sigBlob.r) + 64 - rLen);
+        BN_bn2bin(s, reinterpret_cast<unsigned char*>(sigBlob.s) + 64 - sLen);
+        ECDSA_SIG_free(ecSig);
+    }
+
+    // 步骤3：计算 SM3 哈希（与 sign 完全一致：含 SM2 预处理，公钥 + ID "1234567812345678"）
+    if (!lib_->DigestInit || !lib_->Digest) {
+        closeContainerHandle(devName, appName, containerName);
+        closeDevice(devName);
+        return Result<bool>::err(
+            Error(Error::PluginLoadFailed, "SKF_DigestInit/Digest 函数不可用", "SkfPlugin::verify"));
+    }
+    skf::HANDLE hHash = nullptr;
+    const char* defaultId = "1234567812345678";
+    skf::ULONG idLen = 16;
+    ret = lib_->DigestInit(
+        devResult.value(), skf::SGD_SM3,
+        pubKey.bitLen > 0 ? &pubKey : nullptr,
+        const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(defaultId)),
+        idLen, &hHash);
+    if (ret != skf::SAR_OK || !hHash) {
+        closeContainerHandle(devName, appName, containerName);
+        closeDevice(devName);
+        qWarning() << "[verify] DigestInit(SM3) 失败, ret:" << Qt::hex << ret;
+        return Result<bool>::err(Error::fromSkf(ret, "SKF_DigestInit(SM3)"));
+    }
+    QByteArray digest(32, 0);
+    skf::ULONG digestLen = 32;
+    ret = lib_->Digest(hHash,
         const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(data.constData())),
-        static_cast<skf::ULONG>(data.size()), &sigBlob);
+        static_cast<skf::ULONG>(data.size()),
+        reinterpret_cast<skf::BYTE*>(digest.data()), &digestLen);
+    if (ret != skf::SAR_OK) {
+        closeContainerHandle(devName, appName, containerName);
+        closeDevice(devName);
+        qWarning() << "[verify] Digest(SM3) 失败, ret:" << Qt::hex << ret;
+        return Result<bool>::err(Error::fromSkf(ret, "SKF_Digest(SM3)"));
+    }
+    qDebug() << "[verify] SM3 digest(hex):" << digest.toHex();
+
+    // 步骤4：ECCVerify（传入 hash，非原始数据）
+    ret = lib_->ECCVerify(
+        devResult.value(), &pubKey,
+        reinterpret_cast<skf::BYTE*>(digest.data()),
+        static_cast<skf::ULONG>(digestLen),
+        &sigBlob);
 
     closeContainerHandle(devName, appName, containerName);
     closeDevice(devName);
+
+    qDebug() << "[verify] ECCVerify ret:" << Qt::hex << ret
+             << (ret == skf::SAR_OK ? "-> 验签成功" : "-> 验签失败");
 
     if (ret != skf::SAR_OK) {
         return Result<bool>::ok(false);
