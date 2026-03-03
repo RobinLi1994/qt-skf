@@ -81,14 +81,14 @@ void SignDialog::onVerify() {
     QString rawText = dataEdit_->toPlainText().trimmed();
     QString sigText = verifyEdit_->toPlainText().trimmed();
 
-    if (data.isEmpty() || sigText.isEmpty()) {
+    if (rawText.isEmpty() || sigText.isEmpty()) {
         verifyResultLabel_->setText("<span style='color:#faad14;'>请填写待签名数据和签名值</span>");
         return;
     }
 
     QByteArray sigBytes = QByteArray::fromBase64(sigText.toLatin1());
     auto result = CertService::instance().verify(
-        devName_, appName_, containerName_, data.toUtf8(), sigBytes);
+        devName_, appName_, containerName_, rawText.toUtf8(), sigBytes);
 
     if (result.isErr()) {
         verifyResultLabel_->setText(
