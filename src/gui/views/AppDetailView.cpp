@@ -23,6 +23,7 @@
 #include <ElaText.h>
 
 #include "gui/UiHelper.h"
+#include "config/Config.h"
 #include "core/container/ContainerService.h"
 #include "core/crypto/CertService.h"
 #include "core/file/FileService.h"
@@ -31,6 +32,7 @@
 #include "gui/dialogs/CertDetailDialog.h"
 #include "gui/dialogs/ImportCertDialog.h"
 #include "gui/dialogs/MessageBox.h"
+#include "gui/dialogs/SignDialog.h"
 
 namespace wekey {
 
@@ -121,7 +123,7 @@ void AppDetailView::setupContainerTab() {
     containerTable_->horizontalHeader()->setSectionResizeMode(2, QHeaderView::Fixed);
     containerTable_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
     containerTable_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
-    containerTable_->horizontalHeader()->resizeSection(4, 350);
+    containerTable_->horizontalHeader()->resizeSection(4, 420);
     UiHelper::styleTable(containerTable_);
     layout->addWidget(containerTable_, 1);
 
@@ -236,6 +238,17 @@ void AppDetailView::refreshContainers() {
             actionLayout->addWidget(exportCertLink);
         }
 
+        // 只有已生成密钥才可以签名
+        if (c.keyGenerated) {
+            auto* signLink = UiHelper::createActionLink(ElaIconType::FileSignature, "签名");
+            connect(signLink, &QLabel::linkActivated, this,
+                    [this, cn = c.containerName]() { onSign(cn); });
+            actionLayout->addWidget(signLink);
+        } else {
+            auto* signLink = UiHelper::createDisabledLink(ElaIconType::FileSignature, "签名");
+            actionLayout->addWidget(signLink);
+        }
+
         auto* deleteLink = UiHelper::createDangerLink(ElaIconType::TrashCan, "删除");
         connect(deleteLink, &QLabel::linkActivated, this,
                 [this, cn = c.containerName]() { onDeleteContainer(cn); });
@@ -274,6 +287,23 @@ void AppDetailView::onCreateContainer() {
     auto* nameEdit = new ElaLineEdit(dialog);
     UiHelper::styleLineEdit(nameEdit);
     nameEdit->setPlaceholderText("请输入容器名称");
+    // 默认容器名：仅在列表中不存在时才预填
+    const QString cfgContainer = Config::instance().defaultContainerName();
+    if (!cfgContainer.isEmpty()) {
+        auto containersResult = ContainerService::instance().enumContainers(devName_, appName_);
+        bool exists = false;
+        if (containersResult.isOk()) {
+            for (const auto& c : containersResult.value()) {
+                if (c.containerName == cfgContainer) {
+                    exists = true;
+                    break;
+                }
+            }
+        }
+        if (!exists) {
+            nameEdit->setText(cfgContainer);
+        }
+    }
     mainLayout->addWidget(nameEdit);
     mainLayout->addSpacing(16);
 
@@ -290,7 +320,7 @@ void AppDetailView::onCreateContainer() {
 
     auto* okBtn = new ElaPushButton("确定", dialog);
     UiHelper::stylePrimaryButton(okBtn);
-    okBtn->setEnabled(false);
+    okBtn->setEnabled(!nameEdit->text().trimmed().isEmpty());
     connect(okBtn, &ElaPushButton::clicked, dialog, &QDialog::accept);
     btnLayout->addWidget(okBtn);
     mainLayout->addLayout(btnLayout);
@@ -394,6 +424,11 @@ void AppDetailView::onImportCert(const QString& containerName) {
 
 void AppDetailView::onExportCert(const QString& containerName) {
     CertDetailDialog dialog(devName_, appName_, containerName, this);
+    dialog.exec();
+}
+
+void AppDetailView::onSign(const QString& containerName) {
+    SignDialog dialog(devName_, appName_, containerName, this);
     dialog.exec();
 }
 

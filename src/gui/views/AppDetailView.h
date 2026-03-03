@@ -51,6 +51,7 @@ private:
     void onGenCsr(const QString& containerName);
     void onImportCert(const QString& containerName);
     void onExportCert(const QString& containerName);
+    void onSign(const QString& containerName);
 
     // 文件操作
     void onCreateFile();

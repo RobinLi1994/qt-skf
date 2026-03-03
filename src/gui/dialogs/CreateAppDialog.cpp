@@ -21,11 +21,14 @@
 
 namespace wekey {
 
-CreateAppDialog::CreateAppDialog(QWidget* parent) : QDialog(parent) {
+CreateAppDialog::CreateAppDialog(const QString& defaultAppName, QWidget* parent) : QDialog(parent) {
     setupUi();
     setWindowTitle("创建应用");
     resize(480, 0);
     UiHelper::styleDialog(this);
+    if (!defaultAppName.isEmpty()) {
+        nameEdit_->setText(defaultAppName);
+    }
 }
 
 void CreateAppDialog::setupUi() {
@@ -48,6 +51,7 @@ void CreateAppDialog::setupUi() {
     UiHelper::styleLineEdit(adminPinEdit_);
     adminPinEdit_->setPlaceholderText("请输入管理员PIN码（至少6位）");
     adminPinEdit_->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(adminPinEdit_);
     connect(adminPinEdit_, &ElaLineEdit::textChanged, this, &CreateAppDialog::validate);
     mainLayout->addWidget(adminPinEdit_);
     adminPinHint_ = createHintLabel("PIN码至少需要6位");
@@ -60,6 +64,7 @@ void CreateAppDialog::setupUi() {
     UiHelper::styleLineEdit(adminPinConfirmEdit_);
     adminPinConfirmEdit_->setPlaceholderText("请再次输入管理员PIN码");
     adminPinConfirmEdit_->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(adminPinConfirmEdit_);
     connect(adminPinConfirmEdit_, &ElaLineEdit::textChanged, this, &CreateAppDialog::validate);
     mainLayout->addWidget(adminPinConfirmEdit_);
     adminPinConfirmHint_ = createHintLabel("两次输入的PIN码不一致");
@@ -81,6 +86,7 @@ void CreateAppDialog::setupUi() {
     UiHelper::styleLineEdit(userPinEdit_);
     userPinEdit_->setPlaceholderText("请输入用户PIN码（至少6位）");
     userPinEdit_->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(userPinEdit_);
     connect(userPinEdit_, &ElaLineEdit::textChanged, this, &CreateAppDialog::validate);
     mainLayout->addWidget(userPinEdit_);
     userPinHint_ = createHintLabel("PIN码至少需要6位");
@@ -93,6 +99,7 @@ void CreateAppDialog::setupUi() {
     UiHelper::styleLineEdit(userPinConfirmEdit_);
     userPinConfirmEdit_->setPlaceholderText("请再次输入用户PIN码");
     userPinConfirmEdit_->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(userPinConfirmEdit_);
     connect(userPinConfirmEdit_, &ElaLineEdit::textChanged, this, &CreateAppDialog::validate);
     mainLayout->addWidget(userPinConfirmEdit_);
     userPinConfirmHint_ = createHintLabel("两次输入的PIN码不一致");

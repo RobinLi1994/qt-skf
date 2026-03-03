@@ -396,6 +396,27 @@ inline QFrame* createDivider(QWidget* parent = nullptr) {
     return line;
 }
 
+
+/**
+ * @brief 为密码输入框添加眼睛图标，点击切换明文/密文显示
+ */
+inline void addPasswordToggle(ElaLineEdit* edit) {
+    QAction* action = edit->addAction(
+        ElaIcon::getInstance()->getElaIcon(ElaIconType::Eye, 16, QColor("#8c8c8c")),
+        QLineEdit::TrailingPosition);
+    QObject::connect(action, &QAction::triggered, edit, [edit, action]() {
+        if (edit->echoMode() == QLineEdit::Password) {
+            edit->setEchoMode(QLineEdit::Normal);
+            action->setIcon(ElaIcon::getInstance()->getElaIcon(
+                ElaIconType::EyeSlash, 16, QColor("#1677ff")));
+        } else {
+            edit->setEchoMode(QLineEdit::Password);
+            action->setIcon(ElaIcon::getInstance()->getElaIcon(
+                ElaIconType::Eye, 16, QColor("#8c8c8c")));
+        }
+    });
+}
+
 /**
  * @brief 配置对话框为 Ant Design 风格（间距、背景）
  *

@@ -21,7 +21,7 @@ class CreateAppDialog : public QDialog {
     Q_OBJECT
 
 public:
-    explicit CreateAppDialog(QWidget* parent = nullptr);
+    explicit CreateAppDialog(const QString& defaultAppName = {}, QWidget* parent = nullptr);
 
     /// @brief 获取应用名称
     QString appName() const;
