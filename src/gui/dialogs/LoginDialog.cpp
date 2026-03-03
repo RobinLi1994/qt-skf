@@ -54,6 +54,7 @@ void LoginDialog::setupUi() {
     pinEdit_ = new ElaLineEdit(this);
     UiHelper::styleLineEdit(pinEdit_);
     pinEdit_->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(pinEdit_);
     pinEdit_->setPlaceholderText("请输入应用PIN码");
     connect(pinEdit_, &ElaLineEdit::textChanged, this, &LoginDialog::validate);
     mainLayout->addWidget(pinEdit_);

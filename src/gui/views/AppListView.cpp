@@ -356,6 +356,7 @@ void AppListView::onChangePin(const QString& appName) {
     auto* oldPinEdit = new ElaLineEdit(dialog);
     UiHelper::styleLineEdit(oldPinEdit);
     oldPinEdit->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(oldPinEdit);
     oldPinEdit->setPlaceholderText("请输入原PIN码");
     mainLayout->addWidget(oldPinEdit);
     mainLayout->addSpacing(12);
@@ -365,6 +366,7 @@ void AppListView::onChangePin(const QString& appName) {
     auto* newPinEdit = new ElaLineEdit(dialog);
     UiHelper::styleLineEdit(newPinEdit);
     newPinEdit->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(newPinEdit);
     newPinEdit->setPlaceholderText("至少8位，含大小写字母、数字、特殊字符");
     mainLayout->addWidget(newPinEdit);
 
@@ -378,6 +380,7 @@ void AppListView::onChangePin(const QString& appName) {
     auto* confirmPinEdit = new ElaLineEdit(dialog);
     UiHelper::styleLineEdit(confirmPinEdit);
     confirmPinEdit->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(confirmPinEdit);
     confirmPinEdit->setPlaceholderText("请再次输入新PIN码");
     mainLayout->addWidget(confirmPinEdit);
 
@@ -501,6 +504,7 @@ void AppListView::onUnlockPin(const QString& appName) {
     auto* adminPinEdit = new ElaLineEdit(dialog);
     UiHelper::styleLineEdit(adminPinEdit);
     adminPinEdit->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(adminPinEdit);
     adminPinEdit->setPlaceholderText("请输入管理员 PIN 码");
     mainLayout->addWidget(adminPinEdit);
     mainLayout->addSpacing(12);
@@ -510,6 +514,7 @@ void AppListView::onUnlockPin(const QString& appName) {
     auto* newUserPinEdit = new ElaLineEdit(dialog);
     UiHelper::styleLineEdit(newUserPinEdit);
     newUserPinEdit->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(newUserPinEdit);
     newUserPinEdit->setPlaceholderText("请输入新的用户 PIN 码（至少6位）");
     mainLayout->addWidget(newUserPinEdit);
 
@@ -522,6 +527,7 @@ void AppListView::onUnlockPin(const QString& appName) {
     auto* confirmPinEdit = new ElaLineEdit(dialog);
     UiHelper::styleLineEdit(confirmPinEdit);
     confirmPinEdit->setEchoMode(QLineEdit::Password);
+    UiHelper::addPasswordToggle(confirmPinEdit);
     confirmPinEdit->setPlaceholderText("请再次输入新用户 PIN 码");
     mainLayout->addWidget(confirmPinEdit);
 
