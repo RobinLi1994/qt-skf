@@ -53,12 +53,12 @@ void ApiRouter::setupRoutes(PublicHandlers* publicHandlers) {
 }
 
 void ApiRouter::addRoute(HttpMethod method, const QString& path, RouteHandler handler) {
-    routes_[makeKey(method, path)] = handler;
+    routeEntries_.append({method, path, handler});
+    routes_[makeKey(method, path)] = std::move(handler);
     knownPaths_[path] = true;
-    routeEntries_.append({method, path, std::move(handler)});
 }
 
-QList<RouteEntry> ApiRouter::routeList() const {
+const QList<RouteEntry>& ApiRouter::routeList() const {
     return routeEntries_;
 }
 

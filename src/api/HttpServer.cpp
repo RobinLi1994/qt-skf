@@ -20,6 +20,11 @@
 namespace wekey {
 namespace api {
 
+namespace {
+const QByteArray kJsonContentType = "application/json; charset=utf-8";
+const QByteArray k404Body = R"({"code":404,"message":"not found","data":null})";
+}  // namespace
+
 HttpServer::HttpServer(QObject* parent)
     : QObject(parent), server_(new QHttpServer(this)) {}
 
@@ -84,6 +89,15 @@ int HttpServer::port() const {
     return port_;
 }
 
+void HttpServer::appendCorsHeaders(QHttpHeaders& headers) {
+    headers.append(QHttpHeaders::WellKnownHeader::AccessControlAllowOrigin, "*");
+    headers.append(QHttpHeaders::WellKnownHeader::AccessControlAllowMethods,
+                   "GET, POST, PUT, DELETE, PATCH, OPTIONS");
+    headers.append(QHttpHeaders::WellKnownHeader::AccessControlAllowHeaders,
+                   "Content-Type, Authorization, X-Requested-With");
+    headers.append(QHttpHeaders::WellKnownHeader::AccessControlMaxAge, "86400");
+}
+
 HttpRequest HttpServer::parseHttpRequest(const QHttpServerRequest& req) {
     HttpRequest httpReq;
     httpReq.path = req.url().path();
@@ -105,7 +119,7 @@ HttpRequest HttpServer::parseHttpRequest(const QHttpServerRequest& req) {
         httpReq.queryParams[item.first] = item.second;
     }
 
-    const auto headers = req.headers();
+    const auto& headers = req.headers();
     for (qsizetype i = 0; i < headers.size(); ++i) {
         httpReq.headers[QString(headers.nameAt(i))] =
             QString::fromUtf8(headers.valueAt(i));
@@ -134,20 +148,17 @@ void HttpServer::setRouter(ApiRouter* router) {
     server_->addAfterRequestHandler(server_,
         [](const QHttpServerRequest&, QHttpServerResponse& resp) {
             QHttpHeaders hdrs = resp.headers();
-            hdrs.append("Access-Control-Allow-Origin", "*");
-            hdrs.append("Access-Control-Allow-Methods",
-                        "GET, POST, PUT, DELETE, PATCH, OPTIONS");
-            hdrs.append("Access-Control-Allow-Headers",
-                        "Content-Type, Authorization, X-Requested-With");
-            hdrs.append("Access-Control-Max-Age", "86400");
+            appendCorsHeaders(hdrs);
             resp.setHeaders(std::move(hdrs));
         });
 
     // 2. 注册每条业务路由，使用 QFuture 异步处理
     // route() 内部将 future 挂起，事件循环继续处理其他连接，实现真正并发
+    // handler 通过 shared_ptr 共享，每条路由只拷贝一次，热路径零拷贝
     for (const auto& entry : router->routeList()) {
+        auto handlerPtr = std::make_shared<const RouteHandler>(entry.handler);
         server_->route(entry.path, toQtMethod(entry.method), this,
-            [entry](const QHttpServerRequest& req) -> QFuture<QHttpServerResponse> {
+            [handlerPtr](const QHttpServerRequest& req) -> QFuture<QHttpServerResponse> {
                 // 在事件循环线程解析请求（QHttpServerRequest 不可跨线程访问）
                 HttpRequest httpReq = parseHttpRequest(req);
 
@@ -155,18 +166,16 @@ void HttpServer::setRouter(ApiRouter* router) {
 
                 // 派发到全局线程池执行业务逻辑，返回 future
                 return QtConcurrent::run(
-                    [httpReq = std::move(httpReq), handler = entry.handler]()
-                    -> QHttpServerResponse {
-                        auto httpResp = handler(httpReq);
+                    [httpReq = std::move(httpReq), handlerPtr]() {
+                        auto httpResp = (*handlerPtr)(httpReq);
 
                         LOG_DEBUG(QString("[HttpServer] 请求完成: %1 -> %2")
                                       .arg(httpReq.path).arg(httpResp.statusCode));
 
                         auto status = static_cast<QHttpServerResponse::StatusCode>(
                             httpResp.statusCode);
-                        return QHttpServerResponse(
-                            QByteArray("application/json; charset=utf-8"),
-                            httpResp.body.toUtf8(), status);
+                        return QHttpServerResponse(kJsonContentType,
+                                                   httpResp.body.toUtf8(), status);
                     });
             });
     }
@@ -176,23 +185,15 @@ void HttpServer::setRouter(ApiRouter* router) {
     server_->setMissingHandler(this,
         [](const QHttpServerRequest& req, QHttpServerResponder& responder) {
             QHttpHeaders corsHeaders;
-            corsHeaders.append(QHttpHeaders::WellKnownHeader::AccessControlAllowOrigin, "*");
-            corsHeaders.append(QHttpHeaders::WellKnownHeader::AccessControlAllowMethods,
-                               "GET, POST, PUT, DELETE, PATCH, OPTIONS");
-            corsHeaders.append(QHttpHeaders::WellKnownHeader::AccessControlAllowHeaders,
-                               "Content-Type, Authorization, X-Requested-With");
-            corsHeaders.append(QHttpHeaders::WellKnownHeader::AccessControlMaxAge, "86400");
+            appendCorsHeaders(corsHeaders);
 
             if (req.method() == QHttpServerRequest::Method::Options) {
                 responder.write(corsHeaders, QHttpServerResponder::StatusCode::NoContent);
                 return;
             }
 
-            corsHeaders.append(QHttpHeaders::WellKnownHeader::ContentType,
-                               "application/json; charset=utf-8");
-            responder.write(
-                R"({"code":404,"message":"not found","data":null})",
-                corsHeaders, QHttpServerResponder::StatusCode::NotFound);
+            corsHeaders.append(QHttpHeaders::WellKnownHeader::ContentType, kJsonContentType);
+            responder.write(k404Body, corsHeaders, QHttpServerResponder::StatusCode::NotFound);
         });
 }
 

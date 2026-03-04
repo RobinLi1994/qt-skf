@@ -65,7 +65,7 @@ public:
     /**
      * @brief 返回所有路由条目，供 HttpServer 注册到 QHttpServer::route()
      */
-    QList<RouteEntry> routeList() const;
+    const QList<RouteEntry>& routeList() const;
 
 private:
     /**
