@@ -34,6 +34,7 @@
     - `docs`: 文档更新
   
     - `style`: 代码格式化
+  - **禁止**在 commit message 中添加 `Co-Authored-By` 行。
 
 ---
 ## 3. AI协作指令

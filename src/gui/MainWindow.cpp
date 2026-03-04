@@ -90,7 +90,7 @@ MainWindow::MainWindow(QWidget* parent) : ElaWindow(parent) {
 #ifdef Q_OS_MAC
         connect(qApp, &QGuiApplication::applicationStateChanged, this,
                 [this](Qt::ApplicationState state) {
-                    if (state == Qt::ApplicationActive && !isVisible()) {
+                    if (state == Qt::ApplicationActive && (!isVisible() || isMinimized())) {
                         showWindow();
                     }
                 });
@@ -137,7 +137,11 @@ void MainWindow::closeEvent(QCloseEvent* event) {
 }
 
 void MainWindow::showWindow() {
-    show();
+    if (isMinimized()) {
+        showNormal();
+    } else {
+        show();
+    }
     raise();
     activateWindow();
 }
