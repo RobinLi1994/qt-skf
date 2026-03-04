@@ -107,6 +107,17 @@ IDriverPlugin* PluginManager::activePlugin() const {
     return getPlugin(activePluginName_);
 }
 
+std::shared_ptr<IDriverPlugin> PluginManager::activePluginShared() const {
+    if (activePluginName_.isEmpty()) {
+        return nullptr;
+    }
+    auto it = plugins_.find(activePluginName_);
+    if (it == plugins_.end()) {
+        return nullptr;
+    }
+    return it->plugin;
+}
+
 QString PluginManager::activePluginName() const {
     return activePluginName_;
 }

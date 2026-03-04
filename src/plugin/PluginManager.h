@@ -84,6 +84,17 @@ public:
     IDriverPlugin* activePlugin() const;
 
     /**
+     * @brief 获取当前激活的插件（shared_ptr 版本）
+     *
+     * 与 activePlugin() 的区别：返回 shared_ptr，调用方持有强引用，
+     * 即使随后调用 unregisterPlugin，插件对象也不会在阻塞调用返回前被销毁。
+     * 适用于 monitorLoop 等长时间持有插件指针的场景。
+     *
+     * @return 插件 shared_ptr（无激活返回 nullptr）
+     */
+    std::shared_ptr<IDriverPlugin> activePluginShared() const;
+
+    /**
      * @brief 获取当前激活的插件名称
      * @return 插件名称（无激活返回空字符串）
      */

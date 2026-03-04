@@ -162,9 +162,10 @@ void Application::loadPlugins() {
     auto& pm = PluginManager::instance();
     auto& ds = DeviceService::instance();
 
-    // 当激活模块变更时，重启设备插拔监听（先停旧，再启新）
+    // 当激活模块变更时，启动设备插拔监听
+    // 注意：不调用 stopDeviceMonitor()，避免主线程阻塞在 WaitForDevEvent。
+    // monitorLoop 每轮重新取 activePlugin，旧插件调用出错后自然切换到新插件。
     connect(&pm, &PluginManager::activePluginChanged, this, [&ds](const QString&) {
-        ds.stopDeviceMonitor();
         ds.startDeviceMonitor();
     });
 
