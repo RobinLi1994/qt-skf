@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 
 #include "config/Config.h"
+#include "core/device/DeviceService.h"
 #include "log/Logger.h"
 #include "plugin/PluginManager.h"
 
@@ -159,6 +160,13 @@ void Application::initLogging() {
 void Application::loadPlugins() {
     Config& config = Config::instance();
     auto& pm = PluginManager::instance();
+    auto& ds = DeviceService::instance();
+
+    // 当激活模块变更时，重启设备插拔监听（先停旧，再启新）
+    connect(&pm, &PluginManager::activePluginChanged, this, [&ds](const QString&) {
+        ds.stopDeviceMonitor();
+        ds.startDeviceMonitor();
+    });
 
     QJsonObject paths = config.modPaths();
 
