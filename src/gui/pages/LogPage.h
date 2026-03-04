@@ -33,6 +33,7 @@ private:
     ElaLineEdit* searchEdit_ = nullptr;
     ElaComboBox* levelCombo_ = nullptr;
     ElaPushButton* clearButton_ = nullptr;
+    ElaPushButton* exportButton_ = nullptr;
     ElaTableView* tableView_ = nullptr;
     LogModel* logModel_ = nullptr;
 };

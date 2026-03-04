@@ -6,9 +6,13 @@
 #include "log/Logger.h"
 
 #include <QDir>
+#include <QFile>
 #include <QMutexLocker>
 #include <QTextStream>
 #include <cstdio>
+#include <QtCore/private/qzipwriter_p.h>
+
+#include "config/Defaults.h"
 
 namespace wekey {
 
@@ -143,6 +147,48 @@ void Logger::log(LogLevel level, const QString& message, const QString& source) 
     emit logAdded(entry);
 
     inLog = false;
+}
+
+QString Logger::outputPath() {
+    QMutexLocker locker(&mutex_);
+    return file_.fileName();
+}
+
+QString Logger::exportLog(const QString& destPath) {
+    QMutexLocker locker(&mutex_);
+
+    if (file_.fileName().isEmpty()) {
+        return {};
+    }
+
+    QFile src(file_.fileName());
+    if (!src.open(QIODevice::ReadOnly)) {
+        return {};
+    }
+    QByteArray data = src.readAll();
+    src.close();
+
+    bool compress = (data.size() >= defaults::LOG_EXPORT_COMPRESS_THRESHOLD_BYTES);
+    QString actualDest = compress ? destPath + ".zip" : destPath;
+
+    if (compress) {
+        QZipWriter zip(actualDest);
+        zip.setCompressionPolicy(QZipWriter::AlwaysCompress);
+        zip.addFile("wekey-skf.log", data);
+        zip.close();
+        if (zip.status() != QZipWriter::NoError) {
+            return {};
+        }
+    } else {
+        QFile dst(actualDest);
+        if (!dst.open(QIODevice::WriteOnly)) {
+            return {};
+        }
+        dst.write(data);
+        dst.close();
+    }
+
+    return actualDest;
 }
 
 void Logger::writeToFile(const LogEntry& entry) {

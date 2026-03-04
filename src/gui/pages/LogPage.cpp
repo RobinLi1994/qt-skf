@@ -5,6 +5,8 @@
 
 #include "LogPage.h"
 
+#include <QDate>
+#include <QFileDialog>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -18,6 +20,8 @@
 #include <ElaText.h>
 
 #include "gui/UiHelper.h"
+#include "gui/dialogs/MessageBox.h"
+#include "log/Logger.h"
 
 namespace wekey {
 
@@ -56,6 +60,8 @@ void LogPage::setupUi() {
     UiHelper::styleComboBox(levelCombo_);
     levelCombo_->addItems({"All", "Debug", "Info", "Warn", "Error"});
     filterLayout->addWidget(levelCombo_);
+    exportButton_ = new ElaPushButton("导出日志", this);
+    filterLayout->addWidget(exportButton_);
     clearButton_ = new ElaPushButton("清空", this);
     UiHelper::styleDangerButton(clearButton_);
     filterLayout->addWidget(clearButton_);
@@ -103,6 +109,25 @@ void LogPage::setupUi() {
     });
 
     connect(clearButton_, &ElaPushButton::clicked, logModel_, &LogModel::clear);
+
+    connect(exportButton_, &ElaPushButton::clicked, this, [this]() {
+        QString defaultName = "wekey-skf-" + QDate::currentDate().toString("yyyyMMdd") + ".log";
+        QString destPath = QFileDialog::getSaveFileName(
+            this, "导出日志", defaultName, "日志文件 (*.log);;所有文件 (*)");
+        if (destPath.isEmpty()) {
+            return;
+        }
+        QString result = Logger::instance().exportLog(destPath);
+        if (result.isEmpty()) {
+            MessageBox::error(this, "导出失败", "无法读取或写入日志文件");
+        } else {
+            bool compressed = result.endsWith(".zz");
+            QString msg = compressed
+                ? QString("已压缩导出至: %1").arg(result)
+                : QString("已导出至: %1").arg(result);
+            MessageBox::info(this, "导出成功", msg);
+        }
+    });
 }
 
 }  // namespace wekey

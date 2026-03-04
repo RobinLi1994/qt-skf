@@ -13,6 +13,7 @@ target_include_directories(wekey_log PUBLIC
 
 target_link_libraries(wekey_log PUBLIC
     Qt6::Core
+    Qt6::CorePrivate
     wekey_common
     wekey_config
 )
