@@ -46,6 +46,7 @@ target_link_libraries(wekey_api_server PUBLIC
         Qt6::Core
         Qt6::Network
         Qt6::HttpServer
+        Qt6::Concurrent
         wekey_common
         wekey_config
         wekey_api_dto

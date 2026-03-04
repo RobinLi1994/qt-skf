@@ -59,6 +59,7 @@ find_package(Qt6 REQUIRED COMPONENTS
         WidgetsPrivate
         Network
         HttpServer
+        Concurrent
 )
 
 if(ENABLE_TESTING)

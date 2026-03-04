@@ -24,6 +24,15 @@ class PublicHandlers;
 using RouteHandler = std::function<HttpResponse(const HttpRequest&)>;
 
 /**
+ * @brief 路由条目（供 HttpServer 注册到 QHttpServer）
+ */
+struct RouteEntry {
+    HttpMethod method;
+    QString path;
+    RouteHandler handler;
+};
+
+/**
  * @brief API 路由器
  *
  * 维护 method+path -> handler 的映射表
@@ -53,6 +62,11 @@ public:
      */
     HttpResponse handleRequest(const HttpRequest& request);
 
+    /**
+     * @brief 返回所有路由条目，供 HttpServer 注册到 QHttpServer::route()
+     */
+    QList<RouteEntry> routeList() const;
+
 private:
     /**
      * @brief 路由键: "METHOD /path"
@@ -63,6 +77,8 @@ private:
     QMap<QString, RouteHandler> routes_;
     // path -> 是否存在（用于区分 404 和 405）
     QMap<QString, bool> knownPaths_;
+    // 有序路由列表（供 HttpServer 注册到 QHttpServer）
+    QList<RouteEntry> routeEntries_;
 };
 
 }  // namespace api
