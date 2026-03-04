@@ -23,7 +23,6 @@
 #include "gui/UiHelper.h"
 #include "gui/views/AppListView.h"
 #include "gui/views/AppDetailView.h"
-#include "common/Error.h"
 #include "core/device/DeviceService.h"
 #include "gui/dialogs/MessageBox.h"
 #include "plugin/PluginManager.h"
@@ -119,7 +118,7 @@ void DevicePage::connectSignals() {
         refreshTable();
     });
     connect(&ds, &DeviceService::deviceRemoved, this, [this](const QString& /*devName*/) {
-        refreshTable();
+        navigateToDeviceList();
     });
 
     auto& pm = PluginManager::instance();
