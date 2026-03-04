@@ -183,6 +183,7 @@ void AppDetailView::refreshContainers() {
     auto result = ContainerService::instance().enumContainers(devName_, appName_);
     if (!result.isOk()) {
         refreshingContainers_ = false;
+        MessageBox::error(this, "枚举容器失败", result.error());
         return;
     }
 

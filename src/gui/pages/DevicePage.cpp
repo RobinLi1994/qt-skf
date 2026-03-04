@@ -149,6 +149,7 @@ void DevicePage::refreshTable() {
     auto result = DeviceService::instance().enumDevices(false);
     if (!result.isOk()) {
         refreshing_ = false;
+        MessageBox::error(this, "枚举设备失败", result.error());
         return;
     }
 
