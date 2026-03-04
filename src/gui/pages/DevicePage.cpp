@@ -23,6 +23,7 @@
 #include "gui/UiHelper.h"
 #include "gui/views/AppListView.h"
 #include "gui/views/AppDetailView.h"
+#include "common/Error.h"
 #include "core/device/DeviceService.h"
 #include "gui/dialogs/MessageBox.h"
 #include "plugin/PluginManager.h"
@@ -123,6 +124,7 @@ void DevicePage::connectSignals() {
 
     auto& pm = PluginManager::instance();
     connect(&pm, &PluginManager::activePluginChanged, this, &DevicePage::refreshTable);
+    connect(&pm, &PluginManager::pluginUnregistered, this, &DevicePage::refreshTable);
 
     connect(table_, &QTableWidget::currentCellChanged, this,
             [this](int row, int /*col*/, int /*prevRow*/, int /*prevCol*/) {
