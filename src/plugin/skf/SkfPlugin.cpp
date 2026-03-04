@@ -577,8 +577,33 @@ Result<int> SkfPlugin::waitForDeviceEvent() {
         return Result<int>::err(Error::fromSkf(ret, "SKF_WaitForDevEvent"));
     }
 
-    qDebug() << "[waitForDeviceEvent] 设备事件:" << event << "devName:" << devName;
+    QString devNameStr = QString::fromLocal8Bit(devName);
+    qDebug() << "[waitForDeviceEvent] 设备事件:" << event << "devName:" << devNameStr;
+
+    if (event == static_cast<skf::ULONG>(DeviceEvent::Removed)) {
+        onDeviceRemoved(devNameStr);
+    }
+
     return Result<int>::ok(static_cast<int>(event));
+}
+
+void SkfPlugin::onDeviceRemoved(const QString& devName) {
+    QMutexLocker locker(&mutex_);
+
+    qInfo() << "[SkfPlugin::onDeviceRemoved] 设备移除，清理句柄缓存:" << devName;
+
+    // 清理该设备的登录缓存
+    QString prefix = devName + "/";
+    for (auto it = loginCache_.begin(); it != loginCache_.end(); ) {
+        if (it.key().startsWith(prefix)) {
+            it = loginCache_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    // 级联关闭该设备的所有句柄（容器 → 应用 → 设备），忽略 SKF 库返回值
+    closeDevice(devName);
 }
 
 //=== 应用管理 ===

@@ -58,6 +58,16 @@ public:
      */
     virtual Result<int> waitForDeviceEvent() = 0;
 
+    /**
+     * @brief 设备移除时的清理回调
+     *
+     * 在设备被物理拔出时调用，实现类应清理该设备的所有句柄缓存和登录缓存，
+     * 避免重新插入后使用过期句柄。默认实现为空操作。
+     *
+     * @param devName 被移除的设备名称
+     */
+    virtual void onDeviceRemoved(const QString& devName) { Q_UNUSED(devName) }
+
     //=== 应用管理 ===
 
     /**
