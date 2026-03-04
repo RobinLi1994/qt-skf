@@ -83,6 +83,13 @@ public:
      */
     void setOutputPath(const QString& path);
 
+    QString outputPath();
+
+    // 导出日志到 destPath
+    // 文件超过阈值时压缩（destPath + ".zz"），否则直接复制
+    // 返回实际写入路径，失败返回空字符串
+    QString exportLog(const QString& destPath);
+
     /**
      * @brief 输出 Debug 级别日志
      * @param message 日志消息

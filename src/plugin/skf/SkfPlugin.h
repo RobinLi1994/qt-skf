@@ -80,6 +80,7 @@ public:
     Result<void> changeDeviceAuth(const QString& devName, const QString& oldPin, const QString& newPin) override;
     Result<void> setDeviceLabel(const QString& devName, const QString& label) override;
     Result<int> waitForDeviceEvent() override;
+    void onDeviceRemoved(const QString& devName) override;
 
     //--- 应用管理 (8 个方法) ---
 

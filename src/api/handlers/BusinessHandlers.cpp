@@ -449,7 +449,8 @@ HttpResponse BusinessHandlers::handleSign(const HttpRequest& request) {
 
     HttpResponse resp;
     if (result.isErr()) {
-        resp.setError(result.error());
+        qWarning() << "[BusinessHandlers::handleSign] 签名失败:" << result.error().toString(true);
+        resp.setError(wekey::Error(wekey::Error::NotLoggedIn, "用户未登录", "BusinessHandlers::handleSign"));
     } else {
         resp.setSuccess(QJsonValue(QString::fromLatin1(result.value().toBase64())));
     }

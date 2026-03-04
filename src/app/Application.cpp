@@ -12,6 +12,7 @@
 #include <QStandardPaths>
 
 #include "config/Config.h"
+#include "core/device/DeviceService.h"
 #include "log/Logger.h"
 #include "plugin/PluginManager.h"
 
@@ -159,6 +160,14 @@ void Application::initLogging() {
 void Application::loadPlugins() {
     Config& config = Config::instance();
     auto& pm = PluginManager::instance();
+    auto& ds = DeviceService::instance();
+
+    // 当激活模块变更时，启动设备插拔监听
+    // 注意：不调用 stopDeviceMonitor()，避免主线程阻塞在 WaitForDevEvent。
+    // monitorLoop 每轮重新取 activePlugin，旧插件调用出错后自然切换到新插件。
+    connect(&pm, &PluginManager::activePluginChanged, this, [&ds](const QString&) {
+        ds.startDeviceMonitor();
+    });
 
     QJsonObject paths = config.modPaths();
 

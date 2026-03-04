@@ -83,6 +83,10 @@ signals:
     void stopped();
 
 private:
+    static HttpRequest parseHttpRequest(const QHttpServerRequest& req);
+    static QHttpServerRequest::Methods toQtMethod(HttpMethod method);
+    static void appendCorsHeaders(QHttpHeaders& headers);
+
     QHttpServer* server_ = nullptr;
     QTcpServer* tcpServer_ = nullptr;
     ApiRouter* router_ = nullptr;

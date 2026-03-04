@@ -118,11 +118,12 @@ void DevicePage::connectSignals() {
         refreshTable();
     });
     connect(&ds, &DeviceService::deviceRemoved, this, [this](const QString& /*devName*/) {
-        refreshTable();
+        navigateToDeviceList();
     });
 
     auto& pm = PluginManager::instance();
     connect(&pm, &PluginManager::activePluginChanged, this, &DevicePage::refreshTable);
+    connect(&pm, &PluginManager::pluginUnregistered, this, &DevicePage::refreshTable);
 
     connect(table_, &QTableWidget::currentCellChanged, this,
             [this](int row, int /*col*/, int /*prevRow*/, int /*prevCol*/) {
