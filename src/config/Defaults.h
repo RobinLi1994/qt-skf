@@ -38,7 +38,7 @@ constexpr int ADMIN_PIN_RETRY_COUNT = 6;
 constexpr int USER_PIN_RETRY_COUNT = 6;
 
 // 日志导出：超过此大小（字节）时自动压缩
-constexpr qint64 LOG_EXPORT_COMPRESS_THRESHOLD_BYTES = 5 ; // 5 MB
+constexpr qint64 LOG_EXPORT_COMPRESS_THRESHOLD_BYTES = 5 * 1024 * 1024; // 5 MB
 
 }  // namespace defaults
 }  // namespace wekey
