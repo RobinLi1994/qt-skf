@@ -125,7 +125,13 @@ void AppDetailView::setupContainerTab() {
     containerTable_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
     containerTable_->horizontalHeader()->resizeSection(4, 420);
     UiHelper::styleTable(containerTable_);
-    layout->addWidget(containerTable_, 1);
+
+    // 空状态 + 表格用 QStackedWidget 切换（index 0=表格，index 1=空状态）
+    containerStack_ = new QStackedWidget(this);
+    containerStack_->addWidget(containerTable_);
+    containerStack_->addWidget(UiHelper::createEmptyState(
+        ElaIconType::BoxOpen, "暂无容器，请点击「创建容器」", this));
+    layout->addWidget(containerStack_, 1);
 
     tabWidget_->addTab(containerWidget, "容器管理");
 }
@@ -157,7 +163,13 @@ void AppDetailView::setupFileTab() {
     fileTable_->setColumnWidth(1, 100);
     fileTable_->setColumnWidth(2, 160);
     UiHelper::styleTable(fileTable_);
-    layout->addWidget(fileTable_, 1);
+
+    // 空状态 + 表格用 QStackedWidget 切换（index 0=表格，index 1=空状态）
+    fileStack_ = new QStackedWidget(this);
+    fileStack_->addWidget(fileTable_);
+    fileStack_->addWidget(UiHelper::createEmptyState(
+        ElaIconType::FolderOpen, "暂无文件，请点击「创建文件」", this));
+    layout->addWidget(fileStack_, 1);
 
     tabWidget_->addTab(fileWidget, "文件管理");
 }
@@ -259,6 +271,7 @@ void AppDetailView::refreshContainers() {
         containerTable_->setCellWidget(row, 4, actionWidget);
     }
 
+    containerStack_->setCurrentIndex(containerTable_->rowCount() == 0 ? 1 : 0);
     refreshingContainers_ = false;
 }
 
@@ -456,6 +469,8 @@ void AppDetailView::refreshFiles() {
         buttonLayout->addStretch();
         fileTable_->setCellWidget(i, 2, buttonWidget);
     }
+
+    fileStack_->setCurrentIndex(fileTable_->rowCount() == 0 ? 1 : 0);
 }
 
 void AppDetailView::onCreateFile() {

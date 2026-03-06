@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <QStackedWidget>
 #include <QTableWidget>
 
 #include <ElaScrollPage.h>
@@ -30,6 +31,7 @@ private:
     void onDeleteModule(const QString& name);
     void onActivateModule(const QString& name);
 
+    QStackedWidget* tableStack_ = nullptr;
     QTableWidget* table_ = nullptr;
     ElaPushButton* addButton_ = nullptr;
 };

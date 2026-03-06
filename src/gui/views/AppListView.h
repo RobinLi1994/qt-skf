@@ -9,6 +9,7 @@
 #pragma once
 
 #include <QLabel>
+#include <QStackedWidget>
 #include <QTableWidget>
 #include <QWidget>
 
@@ -57,6 +58,7 @@ private:
     QLabel* backButton_ = nullptr;
     ElaPushButton* createButton_ = nullptr;
     ElaPushButton* refreshButton_ = nullptr;
+    QStackedWidget* tableStack_ = nullptr;
     QTableWidget* table_ = nullptr;
     bool refreshing_ = false;
 };

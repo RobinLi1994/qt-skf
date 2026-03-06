@@ -7,6 +7,7 @@
 
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include <ElaPushButton.h>
@@ -57,13 +58,20 @@ void ModulePage::setupUi() {
     table_->horizontalHeader()->resizeSection(3, 150);
     UiHelper::styleTable(table_);
 
+    // 空状态 + 表格用 QStackedWidget 切换（index 0=表格，index 1=空状态）
+    tableStack_ = new QStackedWidget(this);
+    tableStack_->addWidget(table_);
+    tableStack_->addWidget(UiHelper::createEmptyState(
+        ElaIconType::BoxOpen, "暂无驱动模块，请点击「添加模块」导入", this));
+
     // 组装到中心区域
     auto* centralWidget = new QWidget(this);
     auto* centerLayout = new QVBoxLayout(centralWidget);
     centerLayout->setContentsMargins(0, 0, 0, 0);
     centerLayout->setSpacing(UiHelper::kSpaceMD);
     centerLayout->addWidget(buttonArea);
-    centerLayout->addWidget(table_, 1);
+    centerLayout->addWidget(tableStack_);
+    centerLayout->addStretch(1);
     addCentralWidget(centralWidget, true, true, 0);
 }
 
@@ -137,6 +145,8 @@ void ModulePage::refreshTable() {
         actionLayout->addStretch();
         table_->setCellWidget(row, 3, actionWidget);
     }
+
+    tableStack_->setCurrentIndex(plugins.isEmpty() ? 1 : 0);
 }
 
 void ModulePage::onDeleteModule(const QString& name) {

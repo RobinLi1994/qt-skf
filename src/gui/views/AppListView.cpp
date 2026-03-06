@@ -84,7 +84,13 @@ void AppListView::setupUi() {
     table_->horizontalHeader()->setSectionResizeMode(3, QHeaderView::Fixed);
     table_->horizontalHeader()->resizeSection(3, 400);
     UiHelper::styleTable(table_);
-    mainLayout->addWidget(table_, 1);
+
+    // 空状态 + 表格用 QStackedWidget 切换（index 0=表格，index 1=空状态）
+    tableStack_ = new QStackedWidget(this);
+    tableStack_->addWidget(table_);
+    tableStack_->addWidget(UiHelper::createEmptyState(
+        ElaIconType::Folder, "暂无应用，请点击「创建应用」", this));
+    mainLayout->addWidget(tableStack_, 1);
 }
 
 void AppListView::connectSignals() {
@@ -186,6 +192,7 @@ void AppListView::refreshApps() {
         table_->setCellWidget(row, 3, actionWidget);
     }
 
+    tableStack_->setCurrentIndex(table_->rowCount() == 0 ? 1 : 0);
     refreshing_ = false;
 }
 
