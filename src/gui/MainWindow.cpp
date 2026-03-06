@@ -23,10 +23,12 @@
 
 #include "SystemTray.h"
 #include "config/Config.h"
+#include "core/device/DeviceService.h"
 #include "pages/ConfigPage.h"
 #include "pages/DevicePage.h"
 #include "pages/LogPage.h"
 #include "pages/ModulePage.h"
+#include "plugin/PluginManager.h"
 
 namespace wekey {
 
@@ -57,16 +59,47 @@ MainWindow::MainWindow(QWidget* parent) : ElaWindow(parent) {
     auto* statusLayout = new QHBoxLayout(statusWidget);
     statusLayout->setContentsMargins(0, 0, 0, 0);
     statusLayout->setSpacing(4);
-    auto* statusText = new ElaText("就绪", this);
-    statusText->setTextPixelSize(14);
-    statusLayout->addWidget(statusText);
-    auto* statusIcon = new QLabel("●", this);
-    statusIcon->setStyleSheet("color: #2ecc71; font-size: 14px;");
-    statusIcon->setFixedSize(16, 16);
-    statusIcon->setAlignment(Qt::AlignCenter);
-    statusLayout->addWidget(statusIcon);
+    statusText_ = new ElaText("就绪", this);
+    statusText_->setTextPixelSize(14);
+    statusLayout->addWidget(statusText_);
+    statusIcon_ = new QLabel("●", this);
+    statusIcon_->setFixedSize(16, 16);
+    statusIcon_->setAlignment(Qt::AlignCenter);
+    statusLayout->addWidget(statusIcon_);
     statusBar->addWidget(statusWidget);
     setStatusBar(statusBar);
+
+    // 状态栏信号连接
+    auto& pm = PluginManager::instance();
+    // 插件激活/注销时：重新枚举一次设备（此时设备未拔出，安全）
+    auto resetDeviceCount = [this]() {
+        auto result = DeviceService::instance().enumDevices(false, false);
+        connectedDeviceCount_ = result.isOk() ? result.value().size() : 0;
+        updateStatus();
+    };
+    connect(&pm, &PluginManager::activePluginChanged, this, resetDeviceCount);
+    connect(&pm, &PluginManager::pluginUnregistered, this, [this]() {
+        connectedDeviceCount_ = 0;
+        updateStatus();
+    });
+
+    auto& ds = DeviceService::instance();
+    // 热插拔：直接增减计数，不再查硬件（避免拔出后调 SKF API 阻塞）
+    connect(&ds, &DeviceService::deviceInserted, this, [this](const QString&) {
+        ++connectedDeviceCount_;
+        updateStatus();
+    });
+    connect(&ds, &DeviceService::deviceRemoved, this, [this](const QString&) {
+        connectedDeviceCount_ = qMax(0, connectedDeviceCount_ - 1);
+        updateStatus();
+    });
+
+    // 初始化设备计数（插件可能在 MainWindow 构造前就已激活，activePluginChanged 已错过）
+    {
+        auto result = DeviceService::instance().enumDevices(false, false);
+        connectedDeviceCount_ = result.isOk() ? result.value().size() : 0;
+    }
+    updateStatus();
 
     // 关闭确认对话框
     closeDialog_ = new ElaContentDialog(this);
@@ -159,6 +192,24 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
     return ElaWindow::nativeEvent(eventType, message, result);
 }
 #endif
+
+void MainWindow::updateStatus() {
+    bool hasPlugin = !PluginManager::instance().activePluginName().isEmpty();
+
+    if (!hasPlugin) {
+        statusText_->setText("未加载驱动");
+        statusIcon_->setStyleSheet("color: #ff4d4f; font-size: 14px;");
+        return;
+    }
+
+    if (connectedDeviceCount_ == 0) {
+        statusText_->setText("就绪 · 无设备");
+        statusIcon_->setStyleSheet("color: #faad14; font-size: 14px;");
+    } else {
+        statusText_->setText(QString("就绪 · %1 台设备").arg(connectedDeviceCount_));
+        statusIcon_->setStyleSheet("color: #2ecc71; font-size: 14px;");
+    }
+}
 
 void MainWindow::setupNavigation() {
     // 使用 ElaWindow 内置导航栏添加页面节点
