@@ -125,7 +125,13 @@ void AppDetailView::setupContainerTab() {
     containerTable_->horizontalHeader()->setSectionResizeMode(4, QHeaderView::Fixed);
     containerTable_->horizontalHeader()->resizeSection(4, 420);
     UiHelper::styleTable(containerTable_);
-    layout->addWidget(containerTable_, 1);
+
+    // 空状态 + 表格用 QStackedWidget 切换（index 0=表格，index 1=空状态）
+    containerStack_ = new QStackedWidget(this);
+    containerStack_->addWidget(containerTable_);
+    containerStack_->addWidget(UiHelper::createEmptyState(
+        ElaIconType::BoxOpen, "暂无容器，请点击「创建容器」", this));
+    layout->addWidget(containerStack_, 1);
 
     tabWidget_->addTab(containerWidget, "容器管理");
 }
@@ -157,7 +163,13 @@ void AppDetailView::setupFileTab() {
     fileTable_->setColumnWidth(1, 100);
     fileTable_->setColumnWidth(2, 160);
     UiHelper::styleTable(fileTable_);
-    layout->addWidget(fileTable_, 1);
+
+    // 空状态 + 表格用 QStackedWidget 切换（index 0=表格，index 1=空状态）
+    fileStack_ = new QStackedWidget(this);
+    fileStack_->addWidget(fileTable_);
+    fileStack_->addWidget(UiHelper::createEmptyState(
+        ElaIconType::FolderOpen, "暂无文件，请点击「创建文件」", this));
+    layout->addWidget(fileStack_, 1);
 
     tabWidget_->addTab(fileWidget, "文件管理");
 }
@@ -259,6 +271,7 @@ void AppDetailView::refreshContainers() {
         containerTable_->setCellWidget(row, 4, actionWidget);
     }
 
+    containerStack_->setCurrentIndex(containerTable_->rowCount() == 0 ? 1 : 0);
     refreshingContainers_ = false;
 }
 
@@ -347,49 +360,17 @@ void AppDetailView::onCreateContainer() {
 }
 
 void AppDetailView::onDeleteContainer(const QString& containerName) {
-    auto* confirmDialog = new ElaContentDialog(this);
-    confirmDialog->setWindowTitle("删除确认");
-    confirmDialog->setMinimumWidth(500);
-    confirmDialog->setLeftButtonText("取消");
-    confirmDialog->setRightButtonText("确定");
-
-    // 隐藏中间按钮
-    confirmDialog->setMiddleButtonText("");
-    auto buttons = confirmDialog->findChildren<ElaPushButton*>();
-    if (buttons.size() >= 2) {
-        buttons[1]->setVisible(false);
-    }
-
-    // 创建中心内容：图标 + 提示文字
-    auto* centralWidget = new QWidget(confirmDialog);
-    auto* layout = new QHBoxLayout(centralWidget);
-    layout->setContentsMargins(20, 20, 20, 20);
-    layout->setSpacing(16);
-
-    // 警告图标
-    auto* iconLabel = new QLabel("⚠️", centralWidget);
-    iconLabel->setStyleSheet("font-size: 24px;");
-    layout->addWidget(iconLabel);
-
-    // 提示文字
-    auto* textLabel = new QLabel(QString("确定要删除容器 %1 吗？").arg(containerName), centralWidget);
-    textLabel->setStyleSheet("font-size: 14px; color: #000000;");
-    textLabel->setWordWrap(true);
-    layout->addWidget(textLabel, 1);
-
-    confirmDialog->setCentralWidget(centralWidget);
-
-    connect(confirmDialog, &ElaContentDialog::rightButtonClicked, this,
-            [this, containerName]() {
-                auto result = ContainerService::instance().deleteContainer(devName_, appName_, containerName);
-                if (!result.isOk()) {
-                    MessageBox::error(this, "删除容器失败", result.error());
-                } else {
-                    refreshContainers();
-                }
-            });
-
-    confirmDialog->exec();
+    MessageBox::confirm(this, "删除确认",
+                        QString("确定要删除容器 %1 吗？").arg(containerName),
+                        [this, containerName]() {
+                            auto result = ContainerService::instance().deleteContainer(
+                                devName_, appName_, containerName);
+                            if (!result.isOk()) {
+                                MessageBox::error(this, "删除容器失败", result.error());
+                            } else {
+                                refreshContainers();
+                            }
+                        });
 }
 
 void AppDetailView::onGenCsr(const QString& containerName) {
@@ -488,6 +469,8 @@ void AppDetailView::refreshFiles() {
         buttonLayout->addStretch();
         fileTable_->setCellWidget(i, 2, buttonWidget);
     }
+
+    fileStack_->setCurrentIndex(fileTable_->rowCount() == 0 ? 1 : 0);
 }
 
 void AppDetailView::onCreateFile() {
@@ -540,50 +523,19 @@ void AppDetailView::onReadFile(const QString& fileName) {
 }
 
 void AppDetailView::onDeleteFile(const QString& fileName) {
-    auto* confirmDialog = new ElaContentDialog(this);
-    confirmDialog->setWindowTitle("删除确认");
-    confirmDialog->setMinimumWidth(500);
-    confirmDialog->setLeftButtonText("取消");
-    confirmDialog->setMiddleButtonText("");
-    confirmDialog->setRightButtonText("确定");
-
-    // 隐藏中间按钮
-    auto buttons = confirmDialog->findChildren<ElaPushButton*>();
-    if (buttons.size() >= 2) {
-        buttons[1]->setVisible(false);
-    }
-
-    // 创建中心内容：图标 + 提示文字
-    auto* centralWidget = new QWidget(confirmDialog);
-    auto* layout = new QHBoxLayout(centralWidget);
-    layout->setContentsMargins(20, 20, 20, 20);
-    layout->setSpacing(16);
-
-    // 警告图标
-    auto* iconLabel = new QLabel("⚠️", centralWidget);
-    iconLabel->setStyleSheet("font-size: 24px;");
-    layout->addWidget(iconLabel);
-
-    // 提示文字
-    auto* textLabel = new QLabel(QString("确定要删除文件 %1 吗？").arg(fileName), centralWidget);
-    textLabel->setStyleSheet("font-size: 14px; color: #000000;");
-    textLabel->setWordWrap(true);
-    layout->addWidget(textLabel, 1);
-
-    confirmDialog->setCentralWidget(centralWidget);
-
-    connect(confirmDialog, &ElaContentDialog::rightButtonClicked, this,
-            [this, fileName]() {
-                auto result = FileService::instance().deleteFile(devName_, appName_, fileName);
-                if (result.isErr()) {
-                    MessageBox::error(this, "删除文件失败", result.error());
-                    return;
-                }
-                ElaMessageBar::success(ElaMessageBarType::TopRight, "成功", "文件已删除", 2000, this);
-                refreshFiles();
-            });
-
-    confirmDialog->exec();
+    MessageBox::confirm(this, "删除确认",
+                        QString("确定要删除文件 %1 吗？").arg(fileName),
+                        [this, fileName]() {
+                            auto result =
+                                FileService::instance().deleteFile(devName_, appName_, fileName);
+                            if (result.isErr()) {
+                                MessageBox::error(this, "删除文件失败", result.error());
+                                return;
+                            }
+                            ElaMessageBar::success(ElaMessageBarType::TopRight, "成功", "文件已删除",
+                                                   2000, this);
+                            refreshFiles();
+                        });
 }
 
 bool AppDetailView::eventFilter(QObject* obj, QEvent* event) {

@@ -10,6 +10,8 @@
 #include <ElaWindow.h>
 
 class ElaContentDialog;
+class ElaText;
+class QLabel;
 
 namespace wekey {
 
@@ -30,11 +32,15 @@ protected:
 
 private:
     void setupNavigation();
+    void updateStatus();
     /// @brief 将窗口显示并带到前台（跨平台）
     void showWindow();
 
     SystemTray* systemTray_ = nullptr;
     ElaContentDialog* closeDialog_ = nullptr;
+    ElaText* statusText_ = nullptr;
+    QLabel* statusIcon_ = nullptr;
+    int connectedDeviceCount_ = 0;
 };
 
 }  // namespace wekey

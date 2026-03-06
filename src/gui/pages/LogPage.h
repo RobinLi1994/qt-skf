@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <QStackedWidget>
+
 #include <ElaComboBox.h>
 #include <ElaLineEdit.h>
 #include <ElaPushButton.h>
@@ -34,6 +36,7 @@ private:
     ElaComboBox* levelCombo_ = nullptr;
     ElaPushButton* clearButton_ = nullptr;
     ElaPushButton* exportButton_ = nullptr;
+    QStackedWidget* logStack_ = nullptr;
     ElaTableView* tableView_ = nullptr;
     LogModel* logModel_ = nullptr;
 };

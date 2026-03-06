@@ -10,6 +10,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QStackedWidget>
 #include <QVBoxLayout>
 
 #include <ElaComboBox.h>
@@ -85,13 +86,20 @@ void LogPage::setupUi() {
     tableView_->setSelectionBehavior(QAbstractItemView::SelectRows);
     tableView_->setEditTriggers(QAbstractItemView::NoEditTriggers);
 
+    // 空状态 + 表格用 QStackedWidget 切换（index 0=表格，index 1=空状态）
+    logStack_ = new QStackedWidget(this);
+    logStack_->addWidget(tableView_);
+    logStack_->addWidget(UiHelper::createEmptyState(
+        ElaIconType::Terminal, "暂无日志", this));
+    logStack_->setCurrentIndex(1);  // 初始为空状态
+
     // 组装到中心区域
     auto* centralWidget = new QWidget(this);
     auto* centerLayout = new QVBoxLayout(centralWidget);
     centerLayout->setContentsMargins(0, 0, 0, 0);
     centerLayout->setSpacing(UiHelper::kSpaceMD);
     centerLayout->addWidget(filterArea);
-    centerLayout->addWidget(tableView_, 1);
+    centerLayout->addWidget(logStack_, 1);
     addCentralWidget(centralWidget, true, true, 0);
 
     connect(searchEdit_, &ElaLineEdit::textChanged, logModel_, &LogModel::setSearchText);
@@ -109,6 +117,13 @@ void LogPage::setupUi() {
     });
 
     connect(clearButton_, &ElaPushButton::clicked, logModel_, &LogModel::clear);
+
+    // 根据日志条目数量切换空状态 / 表格视图
+    auto updateLogStack = [this]() {
+        logStack_->setCurrentIndex(logModel_->rowCount() == 0 ? 1 : 0);
+    };
+    connect(logModel_, &QAbstractItemModel::rowsInserted, this, updateLogStack);
+    connect(logModel_, &QAbstractItemModel::modelReset, this, updateLogStack);
 
     connect(exportButton_, &ElaPushButton::clicked, this, [this]() {
         QString defaultName = "wekey-skf-" + QDate::currentDate().toString("yyyyMMdd") + ".log";

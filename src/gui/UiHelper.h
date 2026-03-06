@@ -21,6 +21,7 @@
 #include <QLabel>
 #include <QTableWidget>
 #include <QHeaderView>
+#include <QVBoxLayout>
 
 #include <ElaComboBox.h>
 #include <ElaIcon.h>
@@ -427,6 +428,33 @@ inline void styleDialog(QDialog* dialog) {
         "QDialog { background-color: #ffffff; }"
         "QLabel { color: rgba(0,0,0,0.85); font-size: 14px; }"
     );
+}
+
+/**
+ * @brief 创建通用空状态占位组件（无数据时的居中引导 UI）
+ * @param icon 图标类型
+ * @param text 说明文字
+ * @param parent 父组件
+ */
+inline QWidget* createEmptyState(ElaIconType::IconName icon, const QString& text,
+                                  QWidget* parent = nullptr) {
+    auto* widget = new QWidget(parent);
+    auto* layout = new QVBoxLayout(widget);
+    layout->setAlignment(Qt::AlignCenter);
+    layout->setSpacing(kSpaceMD);
+
+    auto* iconLabel = new QLabel(widget);
+    QIcon qicon = ElaIcon::getInstance()->getElaIcon(icon, 48, QColor("#bfbfbf"));
+    iconLabel->setPixmap(qicon.pixmap(48, 48));
+    iconLabel->setAlignment(Qt::AlignCenter);
+
+    auto* textLabel = new ElaText(text, widget);
+    textLabel->setTextPixelSize(14);
+    textLabel->setAlignment(Qt::AlignCenter);
+
+    layout->addWidget(iconLabel);
+    layout->addWidget(textLabel);
+    return widget;
 }
 
 }  // namespace UiHelper

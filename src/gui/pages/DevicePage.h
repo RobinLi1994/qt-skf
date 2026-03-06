@@ -52,6 +52,7 @@ private:
 
     // 视图 0: 设备列表
     QWidget* deviceListWidget_ = nullptr;
+    QStackedWidget* deviceTableStack_ = nullptr;
     QTableWidget* table_ = nullptr;
     ElaPushButton* refreshButton_ = nullptr;
     ElaScrollPageArea* detailsGroup_ = nullptr;

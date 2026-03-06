@@ -12,6 +12,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QStackedWidget>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -90,8 +91,14 @@ void DevicePage::setupUi() {
     detailsForm->addRow("固件版本:", fwVersionValue_);
     detailsLayout->addLayout(detailsForm);
 
+    // 空状态 + 表格用 QStackedWidget 切换（index 0=表格，index 1=空状态）
+    deviceTableStack_ = new QStackedWidget(this);
+    deviceTableStack_->addWidget(table_);
+    deviceTableStack_->addWidget(UiHelper::createEmptyState(
+        ElaIconType::UsbDrive, "未检测到设备，请连接 SKF USB Key", this));
+
     devLayout->addWidget(headerArea);
-    devLayout->addWidget(table_, 1);
+    devLayout->addWidget(deviceTableStack_);
     devLayout->addWidget(detailsGroup_);
 
     // --- 视图 1: 应用列表 ---
@@ -193,6 +200,7 @@ void DevicePage::refreshTable() {
         table_->setCellWidget(row, 3, actionWidget);
     }
 
+    deviceTableStack_->setCurrentIndex(devices_.isEmpty() ? 1 : 0);
     refreshing_ = false;
 }
 

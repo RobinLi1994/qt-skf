@@ -8,6 +8,7 @@
 #pragma once
 
 #include <QLabel>
+#include <QStackedWidget>
 #include <QTableWidget>
 #include <QTabWidget>
 #include <QWidget>
@@ -68,12 +69,14 @@ private:
     QTabWidget* tabWidget_ = nullptr;
 
     // 容器 Tab
+    QStackedWidget* containerStack_ = nullptr;
     QTableWidget* containerTable_ = nullptr;
     ElaPushButton* createContainerBtn_ = nullptr;
     ElaPushButton* refreshContainerBtn_ = nullptr;
     bool refreshingContainers_ = false;
 
     // 文件 Tab
+    QStackedWidget* fileStack_ = nullptr;
     QTableWidget* fileTable_ = nullptr;
     ElaPushButton* createFileBtn_ = nullptr;
     ElaPushButton* refreshFileBtn_ = nullptr;
