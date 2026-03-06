@@ -232,50 +232,16 @@ void AppListView::onCreateApp() {
 }
 
 void AppListView::onDeleteApp(const QString& appName) {
-    auto* confirmDialog = new ElaContentDialog(this);
-    confirmDialog->setWindowTitle("删除提示");
-    confirmDialog->setMinimumWidth(500);  // 设置最小宽度确保文字完整显示
-    confirmDialog->setLeftButtonText("取消");
-    confirmDialog->setRightButtonText("确定");
-
-    // 隐藏中间按钮（需要在 setCentralWidget 之前设置）
-    confirmDialog->setMiddleButtonText("");
-    // 通过 findChild 查找并隐藏中间按钮
-    auto buttons = confirmDialog->findChildren<ElaPushButton*>();
-    if (buttons.size() >= 2) {
-        buttons[1]->setVisible(false);  // 中间按钮是第二个
-    }
-
-    // 创建中心内容：图标 + 提示文字
-    auto* centralWidget = new QWidget(confirmDialog);
-    auto* layout = new QHBoxLayout(centralWidget);
-    layout->setContentsMargins(20, 20, 20, 20);
-    layout->setSpacing(16);
-
-    // 警告图标
-    auto* iconLabel = new QLabel("⚠️", centralWidget);
-    iconLabel->setStyleSheet("font-size: 24px;");
-    layout->addWidget(iconLabel);
-
-    // 提示文字
-    auto* textLabel = new QLabel(QString("确定要删除应用 %1 吗？此操作不可恢复！").arg(appName), centralWidget);
-    textLabel->setStyleSheet("font-size: 14px; color: #000000;");
-    textLabel->setWordWrap(true);
-    layout->addWidget(textLabel, 1);
-
-    confirmDialog->setCentralWidget(centralWidget);
-
-    connect(confirmDialog, &ElaContentDialog::rightButtonClicked, this,
-            [this, appName]() {
-                auto result = AppService::instance().deleteApp(devName_, appName);
-                if (!result.isOk()) {
-                    MessageBox::error(this, "删除应用失败", result.error());
-                } else {
-                    refreshApps();
-                }
-            });
-
-    confirmDialog->exec();
+    MessageBox::confirm(this, "删除提示",
+                        QString("确定要删除应用 %1 吗？此操作不可恢复！").arg(appName),
+                        [this, appName]() {
+                            auto result = AppService::instance().deleteApp(devName_, appName);
+                            if (!result.isOk()) {
+                                MessageBox::error(this, "删除应用失败", result.error());
+                            } else {
+                                refreshApps();
+                            }
+                        });
 }
 
 void AppListView::onLogin(const QString& appName) {

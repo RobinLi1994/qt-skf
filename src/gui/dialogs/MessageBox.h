@@ -7,6 +7,8 @@
 
 #pragma once
 
+#include <functional>
+
 #include <QString>
 #include <QWidget>
 
@@ -21,6 +23,8 @@ public:
     static void info(QWidget* parent, const QString& title, const QString& message);
     static void error(QWidget* parent, const QString& title, const Error& err);
     static void error(QWidget* parent, const QString& title, const QString& message);
+    static void confirm(QWidget* parent, const QString& title, const QString& message,
+                        std::function<void()> onConfirm);
 };
 
 }  // namespace wekey
