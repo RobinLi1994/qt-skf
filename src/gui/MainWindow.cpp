@@ -163,10 +163,10 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
 void MainWindow::setupNavigation() {
     // 使用 ElaWindow 内置导航栏添加页面节点
     // ElaIconType 图标替代原有 SVG 图标
-    addPageNode("模块管理", new ModulePage, ElaIconType::Puzzle);
-    addPageNode("设备管理", new DevicePage, ElaIconType::MicrochipAi);
-    addPageNode("配置管理", new ConfigPage, ElaIconType::Gears);
-    addPageNode("日志查看", new LogPage, ElaIconType::ClipboardList);
+    addPageNode("模块管理", new ModulePage, ElaIconType::Plug);
+    addPageNode("设备管理", new DevicePage, ElaIconType::UsbDrive);
+    addPageNode("配置管理", new ConfigPage, ElaIconType::Sliders);
+    addPageNode("日志查看", new LogPage, ElaIconType::Terminal);
 
     // 底部导航节点：配置和日志
     /*QString configKey;
