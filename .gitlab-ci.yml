@@ -25,6 +25,14 @@ workflow:
 variables:
   QT_VERSION: "6.10.2"
   BUILD_TYPE: "Release"
+  PACKAGE_PLATFORM:
+    value: "all"
+    options:
+      - "all"
+      - "macos-amd64"
+      - "macos-arm64"
+      - "windows-amd64"
+    description: "选择打包平台，默认 all。"
 
 stages:
   - package
@@ -35,6 +43,9 @@ stages:
 # ==============================================================================
 package:macos-amd64:
   stage: package
+  rules:
+    - if: '$PACKAGE_PLATFORM == "all" || $PACKAGE_PLATFORM == "macos-amd64"'
+    - when: never
   tags:
     - macos-amd64
   cache:
@@ -67,6 +78,9 @@ package:macos-amd64:
 # ==============================================================================
 package:macos-arm64:
   stage: package
+  rules:
+    - if: '$PACKAGE_PLATFORM == "all" || $PACKAGE_PLATFORM == "macos-arm64"'
+    - when: never
   tags:
     - macos-arm64
   cache:
@@ -101,6 +115,9 @@ package:macos-arm64:
 # ==============================================================================
 package:windows-amd64:
   stage: package
+  rules:
+    - if: '$PACKAGE_PLATFORM == "all" || $PACKAGE_PLATFORM == "windows-amd64"'
+    - when: never
   tags:
     - windows
   variables:
