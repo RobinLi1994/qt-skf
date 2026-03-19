@@ -146,7 +146,7 @@ help:
 	@echo "  test-single TEST=<name> - Run a specific test"
 	@echo "  test-api   - Run API compatibility tests (server must be running)"
 	@echo "  package-mac - Build and package for macOS (.dmg)"
-	@echo "  package-win - Build and package for Windows (.zip)"
+	@echo "  package-win - Build and package for Windows (Setup .exe)"
 	@echo "  format     - Format code with clang-format"
 	@echo "  lint       - Run clang-tidy static analysis"
 	@echo "  clean      - Remove build directory"

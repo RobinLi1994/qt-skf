@@ -59,6 +59,33 @@ git commit -m "chore(deps): update ElaWidgetTools to [commit-hash]"
 - macOS: 通过 Qt 官方安装程序安装
 - 其他平台: 参考 README.md
 
+## Inno Setup 6
+
+**用途：** Windows 安装器打包，生成 `wekey-skf-windows-amd64-setup.exe`
+
+**集成方式：**
+- 优先使用仓库内 `tools/windows/inno/`
+- 找不到时自动从 `PATH`、常见安装目录或 `INNO_SETUP_COMPILER` 发现 `ISCC.exe`
+
+**注意事项：**
+- `scripts/package_win.ps1` 会在生成 `dist/` 后调用 Inno Setup 编译安装器
+- 若放入仓库，建议提交完整的 Inno Setup 编译目录，而不是只提交单个 `ISCC.exe`
+- 更新 Inno Setup 版本后需要重新验证安装流程与卸载流程
+
+## Microsoft Visual C++ Redistributable (x64)
+
+**用途：** Windows 运行时依赖（MSVC 2015-2022 x64）
+
+**集成方式：**
+- 优先使用仓库内 `tools/windows/redist/vc_redist.x64.exe`
+- 也可通过环境变量 `VC_REDIST_PATH` 覆盖
+- 若仓库和环境变量都未提供，脚本会从 Visual Studio / Build Tools 的 MSVC Redist 目录自动发现
+- 安装器启动时检查系统注册表，缺失时静默安装内置 redistributable
+
+**版本策略：**
+- 必须与当前 Qt/MSVC 构建链兼容
+- 升级 redistributable 后需要重新验证安装器、主程序启动和卸载流程
+
 ## 依赖管理原则
 
 1. **版本锁定：** 所有第三方依赖必须锁定到具体版本（commit hash 或 tag）
