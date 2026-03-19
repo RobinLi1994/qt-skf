@@ -249,8 +249,7 @@ begin
       VersionCompare := CompareVersionNumbers(InstalledVersion, BundledVersion);
       if VersionCompare >= 0 then
       begin
-        Log(Format('Installed Visual C++ Runtime version (%s) is same or newer than bundled version (%s); skipping installation.',
-            [InstalledVersion, BundledVersion]));
+        Log(Format('Installed Visual C++ Runtime version (%s) is same or newer than bundled version (%s); skipping installation.', [InstalledVersion, BundledVersion]));
         Result := True;
         exit;
       end;
