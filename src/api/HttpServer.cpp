@@ -6,6 +6,7 @@
 #include "HttpServer.h"
 
 #include <QFuture>
+#include <QAbstractSocket>
 #include <QHttpHeaders>
 #include <QHttpServerRequest>
 #include <QHttpServerResponse>
@@ -40,25 +41,52 @@ Result<void> HttpServer::start(int port) {
             Error(Error::Fail, "服务器已在运行", "HttpServer::start"));
     }
 
-    tcpServer_ = new QTcpServer(this);
-    tcpServer_->setMaxPendingConnections(512);
+    auto setupResult = ensureTcpServerReady();
+    if (setupResult.isErr()) {
+        return setupResult;
+    }
+
+    if (tcpServer_->isListening()) {
+        LOG_WARN(QString("[HttpServer] 启动前发现 QTcpServer 仍处于监听状态，先执行 close，port=%1")
+                     .arg(tcpServer_->serverPort()));
+        tcpServer_->close();
+    }
 
     // 确保端口独占绑定，防止其他程序复用端口
     // 注意：在 macOS 上，QTcpServer 默认行为已经是独占的
     // 但我们显式记录这一点以便调试
     if (!tcpServer_->listen(QHostAddress::Any, static_cast<quint16>(port))) {
         QString errorMsg = tcpServer_->errorString();
-        delete tcpServer_;
-        tcpServer_ = nullptr;
+        LOG_ERROR(QString("[HttpServer] 监听失败，port=%1，error=%2").arg(port).arg(errorMsg));
         return Result<void>::err(
             Error(Error::PortInUse,
                   QString("监听端口 %1 失败：%2").arg(port).arg(errorMsg),
                   "HttpServer::start"));
     }
 
-    server_->bind(tcpServer_);
+    // QHttpServer::bind 要求底层 QTcpServer 已处于 listening 状态。
+    // 上一版把 bind 提前到了 ensureTcpServerReady()，会在 listen() 前触发：
+    // "The TCP server ... is not listening."
+    // 因此这里必须在 listen() 成功后再做一次性绑定。
+    if (!serverBound_) {
+        serverBound_ = server_->bind(tcpServer_);
+        if (!serverBound_) {
+            QString errorMsg = tcpServer_->errorString();
+            LOG_ERROR(QString("[HttpServer] QHttpServer 绑定 QTcpServer 失败，port=%1，error=%2")
+                          .arg(port)
+                          .arg(errorMsg));
+            tcpServer_->close();
+            return Result<void>::err(
+                Error(Error::Fail,
+                      QString("QHttpServer 绑定 QTcpServer 失败：%1").arg(errorMsg),
+                      "HttpServer::start"));
+        }
+        LOG_INFO(QString("[HttpServer] QHttpServer 已绑定到底层 QTcpServer，port=%1").arg(port));
+    }
+
     running_ = true;
     port_ = port;
+    LOG_INFO(QString("[HttpServer] 已启动监听，port=%1").arg(port));
 
     emit started(port);
     return Result<void>::ok();
@@ -66,17 +94,25 @@ Result<void> HttpServer::start(int port) {
 
 void HttpServer::stop() {
     if (!running_) {
+        LOG_DEBUG("[HttpServer] stop() 被调用，但服务器当前未运行");
         return;
     }
 
     if (tcpServer_) {
-        tcpServer_->close();
-        delete tcpServer_;
-        tcpServer_ = nullptr;
+        LOG_INFO(QString("[HttpServer] 正在停止监听，port=%1，isListening=%2")
+                     .arg(port_)
+                     .arg(tcpServer_->isListening()));
+        if (tcpServer_->isListening()) {
+            // 只停止接受新连接，不再直接 delete QTcpServer：
+            // QHttpServer 已绑定该对象，若请求/连接尚在清理中，强删底层 socket 对象
+            // 容易在 macOS 上触发 notifier 清理时序异常。
+            tcpServer_->close();
+        }
     }
 
     running_ = false;
     port_ = 0;
+    LOG_INFO("[HttpServer] 已停止监听");
 
     emit stopped();
 }
@@ -87,6 +123,33 @@ bool HttpServer::isRunning() const {
 
 int HttpServer::port() const {
     return port_;
+}
+
+Result<void> HttpServer::ensureTcpServerReady() {
+    if (!tcpServer_) {
+        tcpServer_ = new QTcpServer(this);
+        tcpServer_->setMaxPendingConnections(512);
+
+        connect(tcpServer_, &QTcpServer::newConnection, this, [this]() {
+            LOG_DEBUG(QString("[HttpServer] 接收到新连接，listening=%1，port=%2")
+                          .arg(tcpServer_ && tcpServer_->isListening())
+                          .arg(tcpServer_ ? tcpServer_->serverPort() : 0));
+        });
+        connect(tcpServer_, &QTcpServer::acceptError, this,
+                [this](QAbstractSocket::SocketError socketError) {
+                    QString errorText = tcpServer_ ? tcpServer_->errorString() : QString("tcpServer is null");
+                    LOG_ERROR(QString("[HttpServer] acceptError=%1，error=%2")
+                                  .arg(static_cast<int>(socketError))
+                                  .arg(errorText));
+                });
+        connect(tcpServer_, &QObject::destroyed, this, []() {
+            LOG_DEBUG("[HttpServer] QTcpServer 对象已销毁");
+        });
+
+        LOG_INFO("[HttpServer] 已创建底层 QTcpServer");
+    }
+
+    return Result<void>::ok();
 }
 
 void HttpServer::appendCorsHeaders(QHttpHeaders& headers) {

@@ -17,7 +17,7 @@ AppService& AppService::instance() {
 AppService::AppService() : QObject(nullptr) {}
 
 Result<QList<AppInfo>> AppService::enumApps(const QString& devName) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<QList<AppInfo>>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "AppService::enumApps"));
@@ -26,7 +26,7 @@ Result<QList<AppInfo>> AppService::enumApps(const QString& devName) {
 }
 
 Result<void> AppService::createApp(const QString& devName, const QString& appName, const QVariantMap& args) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "AppService::createApp"));
@@ -35,7 +35,7 @@ Result<void> AppService::createApp(const QString& devName, const QString& appNam
 }
 
 Result<void> AppService::deleteApp(const QString& devName, const QString& appName) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "AppService::deleteApp"));
@@ -45,7 +45,7 @@ Result<void> AppService::deleteApp(const QString& devName, const QString& appNam
 
 Result<void> AppService::login(const QString& devName, const QString& appName, const QString& role,
                                 const QString& pin, bool emitSignals) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "AppService::login"));
@@ -72,7 +72,7 @@ Result<void> AppService::login(const QString& devName, const QString& appName, c
 }
 
 Result<void> AppService::logout(const QString& devName, const QString& appName, bool emitSignals) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "AppService::logout"));
@@ -86,7 +86,7 @@ Result<void> AppService::logout(const QString& devName, const QString& appName, 
 
 Result<void> AppService::changePin(const QString& devName, const QString& appName, const QString& role,
                                     const QString& oldPin, const QString& newPin) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "AppService::changePin"));
@@ -96,7 +96,7 @@ Result<void> AppService::changePin(const QString& devName, const QString& appNam
 
 Result<void> AppService::unlockPin(const QString& devName, const QString& appName, const QString& adminPin,
                                     const QString& newUserPin, const QVariantMap& args) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "AppService::unlockPin"));
@@ -106,7 +106,7 @@ Result<void> AppService::unlockPin(const QString& devName, const QString& appNam
 
 Result<int> AppService::getRetryCount(const QString& devName, const QString& appName,
                                        const QString& role, const QString& pin) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<int>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "AppService::getRetryCount"));
@@ -116,7 +116,7 @@ Result<int> AppService::getRetryCount(const QString& devName, const QString& app
 
 Result<PinInfo> AppService::getPinInfo(const QString& devName, const QString& appName,
                                         const QString& role) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<PinInfo>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "AppService::getPinInfo"));

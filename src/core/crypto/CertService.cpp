@@ -18,7 +18,7 @@ CertService::CertService() : QObject(nullptr) {}
 
 Result<QByteArray> CertService::generateKeyPair(const QString& devName, const QString& appName,
                                                  const QString& containerName, const QString& keyType) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<QByteArray>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "CertService::generateKeyPair"));
@@ -28,7 +28,7 @@ Result<QByteArray> CertService::generateKeyPair(const QString& devName, const QS
 
 Result<QByteArray> CertService::generateCsr(const QString& devName, const QString& appName,
                                               const QString& containerName, const QVariantMap& args) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<QByteArray>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "CertService::generateCsr"));
@@ -38,7 +38,7 @@ Result<QByteArray> CertService::generateCsr(const QString& devName, const QStrin
 
 Result<void> CertService::importCert(const QString& devName, const QString& appName, const QString& containerName,
                                       const QByteArray& certData, bool isSignCert) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "CertService::importCert"));
@@ -49,7 +49,7 @@ Result<void> CertService::importCert(const QString& devName, const QString& appN
 Result<void> CertService::importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
                                          const QByteArray& sigCert, const QByteArray& encCert,
                                          const QByteArray& encPrivate, bool nonGM) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "CertService::importKeyCert"));
@@ -59,7 +59,7 @@ Result<void> CertService::importKeyCert(const QString& devName, const QString& a
 
 Result<QByteArray> CertService::exportCert(const QString& devName, const QString& appName,
                                             const QString& containerName, bool isSignCert) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<QByteArray>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "CertService::exportCert"));
@@ -69,7 +69,7 @@ Result<QByteArray> CertService::exportCert(const QString& devName, const QString
 
 Result<CertInfo> CertService::getCertInfo(const QString& devName, const QString& appName,
                                            const QString& containerName, bool isSignCert) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<CertInfo>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "CertService::getCertInfo"));
@@ -79,7 +79,7 @@ Result<CertInfo> CertService::getCertInfo(const QString& devName, const QString&
 
 Result<QByteArray> CertService::sign(const QString& devName, const QString& appName, const QString& containerName,
                                       const QByteArray& data) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<QByteArray>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "CertService::sign"));
@@ -89,7 +89,7 @@ Result<QByteArray> CertService::sign(const QString& devName, const QString& appN
 
 Result<bool> CertService::verify(const QString& devName, const QString& appName, const QString& containerName,
                                   const QByteArray& data, const QByteArray& signature) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<bool>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "CertService::verify"));

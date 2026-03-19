@@ -83,6 +83,7 @@ signals:
     void stopped();
 
 private:
+    Result<void> ensureTcpServerReady();
     static HttpRequest parseHttpRequest(const QHttpServerRequest& req);
     static QHttpServerRequest::Methods toQtMethod(HttpMethod method);
     static void appendCorsHeaders(QHttpHeaders& headers);
@@ -90,6 +91,7 @@ private:
     QHttpServer* server_ = nullptr;
     QTcpServer* tcpServer_ = nullptr;
     ApiRouter* router_ = nullptr;
+    bool serverBound_ = false;
     bool running_ = false;
     int port_ = 0;
 };
