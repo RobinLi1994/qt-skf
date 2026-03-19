@@ -4,6 +4,7 @@
  */
 
 #include <QMessageBox>
+#include <QScreen>
 #include <QTimer>
 
 #include <ElaApplication.h>
@@ -19,11 +20,37 @@
 
 using namespace wekey;
 
+namespace {
+
+void normalizeApplicationFontToPointSize() {
+    QFont appFont = QApplication::font();
+    if (appFont.pointSizeF() > 0.0 || appFont.pixelSize() <= 0) {
+        return;
+    }
+
+    const QScreen* screen = QGuiApplication::primaryScreen();
+    const qreal dpi = screen ? screen->logicalDotsPerInch() : 96.0;
+    if (dpi <= 0.0) {
+        return;
+    }
+
+    const qreal pointSize = static_cast<qreal>(appFont.pixelSize()) * 72.0 / dpi;
+    if (pointSize <= 0.0) {
+        return;
+    }
+
+    appFont.setPointSizeF(pointSize);
+    QApplication::setFont(appFont);
+}
+
+}  // namespace
+
 int main(int argc, char* argv[]) {
     Application app(argc, argv);
 
     // 初始化 ElaWidgetTools 主题引擎
     eApp->init();
+    normalizeApplicationFontToPointSize();
 
     if (!app.initialize()) {
         QMessageBox::critical(nullptr, "错误", "应用程序初始化失败");

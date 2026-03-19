@@ -28,6 +28,7 @@ target_include_directories(wekey_gui PUBLIC
 
 target_link_libraries(wekey_gui PUBLIC
     Qt6::Core
+    Qt6::Concurrent
     Qt6::Widgets
     ElaWidgetTools
     wekey_common
