@@ -315,17 +315,46 @@ if (Test-Path $SetupPath) {
     Remove-Item -Force $SetupPath
 }
 
-& $IsccExe `
-    "/DSourceRoot=$SourceRoot" `
-    "/DDistDir=$DistDirFull" `
-    "/DAppVersion=$AppVersion" `
-    "/DOutputBaseFilename=$SetupBaseName" `
-    "/DVcRedistPath=$VcRedistPath" `
-    "/DVcRedistFileName=$VcRedistFileName" `
-    $InstallerScriptFull
+$IsccStdOut = Join-Path $env:TEMP "wekey-iscc-stdout.log"
+$IsccStdErr = Join-Path $env:TEMP "wekey-iscc-stderr.log"
+foreach ($path in @($IsccStdOut, $IsccStdErr)) {
+    if (Test-Path $path) {
+        Remove-Item -Force $path
+    }
+}
 
-if ($LASTEXITCODE -ne 0) {
-    throw "ISCC failed with exit code $LASTEXITCODE"
+$IsccArguments = @(
+    "/DSourceRoot=$SourceRoot",
+    "/DDistDir=$DistDirFull",
+    "/DAppVersion=$AppVersion",
+    "/DOutputBaseFilename=$SetupBaseName",
+    "/DVcRedistPath=$VcRedistPath",
+    "/DVcRedistFileName=$VcRedistFileName",
+    $InstallerScriptFull
+)
+
+Write-Host "ISCC executable: $IsccExe"
+Write-Host "ISCC stdout log: $IsccStdOut"
+Write-Host "ISCC stderr log: $IsccStdErr"
+
+$IsccProcess = Start-Process `
+    -FilePath $IsccExe `
+    -ArgumentList $IsccArguments `
+    -NoNewWindow `
+    -Wait `
+    -PassThru `
+    -RedirectStandardOutput $IsccStdOut `
+    -RedirectStandardError $IsccStdErr
+
+if (Test-Path $IsccStdOut) {
+    Get-Content $IsccStdOut | Write-Host
+}
+if (Test-Path $IsccStdErr) {
+    Get-Content $IsccStdErr | Write-Host
+}
+
+if ($IsccProcess.ExitCode -ne 0) {
+    throw "ISCC failed with exit code $($IsccProcess.ExitCode). stdout=$IsccStdOut stderr=$IsccStdErr"
 }
 if (-not (Test-Path $SetupPath)) {
     throw "Installer not found after build: $SetupPath"
