@@ -114,53 +114,15 @@ begin
   Result := True;
 end;
 
-function ExtractVersionCore(const Value: string): string;
-var
-  I: Integer;
-  Ch: Char;
-begin
-  Result := '';
-  for I := 1 to Length(Value) do
-  begin
-    Ch := Value[I];
-    if ((Ch >= '0') and (Ch <= '9')) or (Ch = '.') then
-    begin
-      Result := Result + Ch;
-    end
-    else if Result <> '' then
-    begin
-      break;
-    end;
-  end;
-end;
-
 function ReadBundledVcRuntimeVersion(const FileName: string; var Version: string): Boolean;
-var
-  Text: AnsiString;
-  MatchPos: Integer;
 begin
   Result := False;
   Version := '';
 
-  if not LoadStringFromFile(FileName, Text) then
+  if not GetVersionNumbersString(FileName, Version) then
   begin
-    Log(Format('Failed to read bundled VC Runtime file for version detection: %s', [FileName]));
+    Log(Format('Failed to read bundled VC Runtime file version: %s', [FileName]));
     exit;
-  end;
-
-  MatchPos := Pos('Microsoft Visual C++ 2015-2022 Redistributable (x64) - ', Text);
-  if MatchPos > 0 then
-  begin
-    Version := ExtractVersionCore(Copy(Text, MatchPos + Length('Microsoft Visual C++ 2015-2022 Redistributable (x64) - '), 32));
-  end;
-
-  if Version = '' then
-  begin
-    MatchPos := Pos('Microsoft Visual C++ 2015-2022 Redistributable (x64)', Text);
-    if MatchPos > 0 then
-    begin
-      Version := ExtractVersionCore(Copy(Text, MatchPos, 96));
-    end;
   end;
 
   Version := StripLeadingV(Version);
