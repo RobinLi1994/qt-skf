@@ -62,12 +62,13 @@ Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; Flags: nowait postinstall skipifsilent; Check: CanLaunchInstalledApp
 
 [Code]
 var
   VcRuntimeError: string;
   VcRuntimeLogPath: string;
+  VcRuntimeReadyForLaunch: Boolean;
 
 function StripLeadingV(const Value: string): string;
 begin
@@ -213,7 +214,7 @@ begin
   end;
 end;
 
-function EnsureVcRuntimeInstalled(): Boolean;
+function TryInstallVcRuntime(): Boolean;
 var
   ResultCode: Integer;
   RedistExe: string;
@@ -297,19 +298,42 @@ begin
   Log(VcRuntimeError);
 end;
 
+function CanLaunchInstalledApp(): Boolean;
+begin
+  // 自动启动主程序时不再重新探测运行库状态。
+  // PrepareToInstall 已经完成了“已安装判断 / 尝试安装 / 失败继续安装”的全部决策，
+  // 此处只复用当时得到的最终状态，避免失败后再次触发注册表检查或造成行为分叉。
+  Result := VcRuntimeReadyForLaunch;
+end;
+
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   NeedsRestart := False;
+  VcRuntimeReadyForLaunch := False;
 
-  if EnsureVcRuntimeInstalled() then
+  // 只在安装开始前做一次完整判断：
+  // 1. 若系统已有可用 VC Runtime，直接继续安装主程序；
+  // 2. 若系统没有，则尝试安装内置 redist；
+  // 3. 若尝试失败，给用户明确提示并继续安装主程序，不再重复检查。
+  if TryInstallVcRuntime() then
   begin
+    VcRuntimeReadyForLaunch := True;
     Result := '';
     exit;
   end;
 
-  Result := VcRuntimeError;
-  if Result = '' then
+  if VcRuntimeError = '' then
   begin
-    Result := '未能安装 Microsoft Visual C++ Runtime，安装已中止。';
+    VcRuntimeError := '未能安装 Microsoft Visual C++ Runtime。';
   end;
+
+  Log('VC Runtime 安装失败，但将继续安装主程序，且后续不再重复检查运行库状态。');
+  MsgBox(
+    VcRuntimeError + #13#10#13#10 +
+    '安装程序将继续安装 wekey-skf。' + #13#10 +
+    '请在安装完成后手动安装 Microsoft Visual C++ Runtime，或者检查是否已经安装Microsoft Visual C++ Runtime，否则程序可能无法正常启动。',
+    mbInformation,
+    MB_OK);
+
+  Result := '';
 end;
