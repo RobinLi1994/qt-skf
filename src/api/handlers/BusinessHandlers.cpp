@@ -157,6 +157,48 @@ HttpResponse BusinessHandlers::handleGenCsr(const HttpRequest& request) {
         return resp;
     }
 
+    // 构建 generateCsr 参数
+    QVariantMap args;
+    args["renewKey"] = req.renew;
+    args["cname"] = req.cname;
+    args["org"] = req.org;
+    args["unit"] = req.unit;
+
+    HttpResponse resp;
+
+    // 解析 keyPairType -> keyType + keySize
+    const QString normalizedKeyPairType = req.keyPairType.trimmed().toUpper();
+    if (normalizedKeyPairType.startsWith("RSA")) {
+        args["keyType"] = "RSA";
+        if (normalizedKeyPairType.contains("4096")) {
+            args["keySize"] = 4096;
+        } else if (normalizedKeyPairType.contains("3072")) {
+            args["keySize"] = 3072;
+        } else {
+            args["keySize"] = 2048;
+        }
+    } else if (normalizedKeyPairType.startsWith("EC")) {
+        qWarning() << "[BusinessHandlers::handleGenCsr] 不支持的 CSR 密钥算法, keyPairType:"
+                   << req.keyPairType;
+        resp.setError(Error(Error::InvalidParam,
+                            QString("暂不支持 EC/ECDSA 算法生成 CSR，仅支持 SM2_* 或 RSA_*，"
+                                    "keyPairType=%1")
+                                .arg(req.keyPairType),
+                            "BusinessHandlers::handleGenCsr"));
+        return resp;
+    } else if (normalizedKeyPairType.isEmpty() || normalizedKeyPairType.startsWith("SM2")) {
+        // 兼容旧调用方：未显式传 keyPairType 时默认按 SM2 处理。
+        args["keyType"] = "SM2";
+    } else {
+        qWarning() << "[BusinessHandlers::handleGenCsr] 未知的 CSR 密钥类型, keyPairType:"
+                   << req.keyPairType;
+        resp.setError(Error(Error::InvalidParam,
+                            QString("不支持的 keyPairType: %1，仅支持 SM2_* 或 RSA_*")
+                                .arg(req.keyPairType),
+                            "BusinessHandlers::handleGenCsr"));
+        return resp;
+    }
+
     // 检查容器是否存在，不存在则自动创建（与 Go 逻辑一致）
     auto containers = ContainerService::instance().enumContainers(req.serialNumber, req.appName);
     if (containers.isOk()) {
@@ -171,40 +213,16 @@ HttpResponse BusinessHandlers::handleGenCsr(const HttpRequest& request) {
             auto createResult = ContainerService::instance().createContainer(
                 req.serialNumber, req.appName, req.containerName);
             if (createResult.isErr()) {
-                HttpResponse resp;
                 resp.setError(createResult.error());
                 return resp;
             }
         }
     }
 
-    // 构建 generateCsr 参数
-    QVariantMap args;
-    args["renewKey"] = req.renew;
-    args["cname"] = req.cname;
-    args["org"] = req.org;
-    args["unit"] = req.unit;
-
-    // 解析 keyPairType -> keyType + keySize
-    if (req.keyPairType.startsWith("RSA")) {
-        args["keyType"] = "RSA";
-        if (req.keyPairType.contains("4096")) {
-            args["keySize"] = 4096;
-        } else if (req.keyPairType.contains("3072")) {
-            args["keySize"] = 3072;
-        } else {
-            args["keySize"] = 2048;
-        }
-    } else {
-        // SM2_sm2p256v1 等
-        args["keyType"] = "SM2";
-    }
-
     // 生成 CSR
     auto result = CertService::instance().generateCsr(
         req.serialNumber, req.appName, req.containerName, args);
 
-    HttpResponse resp;
     if (result.isErr()) {
         resp.setError(result.error());
         return resp;

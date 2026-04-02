@@ -866,7 +866,7 @@ Result<void> SkfPlugin::unlockPin(const QString& devName, const QString& appName
 }
 
 Result<int> SkfPlugin::getRetryCount(const QString& devName, const QString& appName,
-                                      const QString& role, const QString& pin) {
+                                      const QString& role, const QString& /*pin*/) {
     QMutexLocker locker(&mutex_);
 
     auto appResult = openAppHandle(devName, appName);
@@ -874,21 +874,27 @@ Result<int> SkfPlugin::getRetryCount(const QString& devName, const QString& appN
         return Result<int>::err(appResult.error());
     }
 
-    if (!lib_->VerifyPIN) {
+    if (!lib_->GetPINInfo) {
         closeAppHandle(devName, appName);
         return Result<int>::err(
-            Error(Error::PluginLoadFailed, "SKF_VerifyPIN 函数不可用", "SkfPlugin::getRetryCount"));
+            Error(Error::PluginLoadFailed, "SKF_GetPINInfo 函数不可用", "SkfPlugin::getRetryCount"));
     }
 
     skf::ULONG pinType = (role.toLower() == "admin") ? 0 : 1;
+    skf::ULONG maxRetry = 0;
     skf::ULONG retryCount = 0;
-
-    // 用传入的 PIN 调用 VerifyPIN 获取剩余次数（会失败但返回 retryCount）
-    QByteArray pinBytes = pin.toLocal8Bit();
-    lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
-    qDebug() << "[getRetryCount] role:" << role << "retryCount:" << retryCount;
+    skf::BOOL defaultPin = 0;
+    skf::ULONG ret = lib_->GetPINInfo(appResult.value(), pinType, &maxRetry, &retryCount, &defaultPin);
     closeAppHandle(devName, appName);
 
+    if (ret != skf::SAR_OK) {
+        return Result<int>::err(Error::fromSkf(ret, "SKF_GetPINInfo"));
+    }
+
+    qDebug() << "[getRetryCount] role:" << role
+             << "maxRetry:" << maxRetry
+             << "retryCount:" << retryCount
+             << "defaultPin:" << (defaultPin != 0);
     return Result<int>::ok(static_cast<int>(retryCount));
 }
 

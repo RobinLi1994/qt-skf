@@ -59,8 +59,9 @@ Result<void> AppService::login(const QString& devName, const QString& appName, c
     } else {
         auto code = result.error().code();
         if (code == Error::SkfPinIncorrect) {
-            auto retryResult = plugin->getRetryCount(devName, appName, role, pin);
-            int retryCount = retryResult.isOk() ? retryResult.value() : -1;
+            // 剩余次数必须通过无副作用接口读取，不能再次用错误 PIN 调 VerifyPIN。
+            auto pinInfoResult = plugin->getPinInfo(devName, appName, role);
+            int retryCount = pinInfoResult.isOk() ? pinInfoResult.value().remainRetryCount : -1;
             if (emitSignals) {
                 emit pinError(devName, appName, retryCount);
             }

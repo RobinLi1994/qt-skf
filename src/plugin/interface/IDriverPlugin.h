@@ -142,7 +142,7 @@ public:
      * @param devName 设备名称
      * @param appName 应用名称
      * @param role 角色
-     * @param pin PIN码（用于验证并获取剩余次数）
+     * @param pin PIN码（为兼容旧接口保留；实现不应再次调用 VerifyPIN 扣减重试次数）
      * @return 剩余重试次数
      */
     virtual Result<int> getRetryCount(const QString& devName, const QString& appName,
