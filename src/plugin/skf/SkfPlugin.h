@@ -183,6 +183,18 @@ private:
     void closeAppHandle(const QString& devName, const QString& appName);
 
     /**
+     * @brief 在持锁状态下清理已移除设备的缓存和句柄
+     * @param devName 设备名称
+     * @param reason 清理原因（日志用）
+     */
+    void cleanupRemovedDeviceStateLocked(const QString& devName, const QString& reason);
+
+    /**
+     * @brief 收集当前缓存中涉及的所有设备名（持锁调用）
+     */
+    QStringList collectCachedDeviceNamesLocked() const;
+
+    /**
      * @brief 打开容器
      * @param devName 设备名称
      * @param appName 应用名称

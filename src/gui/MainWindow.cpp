@@ -205,9 +205,11 @@ bool MainWindow::nativeEvent(const QByteArray& eventType, void* message, qintptr
 void MainWindow::refreshDeviceCountImmediately(const QString& reason) {
     auto result = DeviceService::instance().enumDevices(false, false);
     if (!result.isOk()) {
+        // 状态栏设备数是展示态，设备总线掉线时宁可暂时按 0 台显示，
+        // 也不能继续保留旧数量误导用户。详细原因交给底层错误日志排查。
         LOG_WARN(QString("同步状态栏设备数失败，原因=%1，错误=%2；按 0 台处理")
                      .arg(reason)
-                     .arg(result.error().message()));
+                     .arg(result.error().toString(true).replace('\n', " | ")));
         connectedDeviceCount_ = 0;
         updateStatus();
         return;
@@ -269,10 +271,11 @@ void MainWindow::startAsyncDeviceCountRefresh() {
         [generation, reason = runningDeviceCountRefreshReason_]() -> QPair<quint64, int> {
             auto result = DeviceService::instance().enumDevices(false, false);
             if (!result.isOk()) {
+                // 后台重枚举失败时同样按 0 台写回，避免状态栏停留在已过期的旧设备数。
                 LOG_WARN(QString("异步重枚举设备失败，generation=%1，原因=%2，错误=%3；按 0 台处理")
                              .arg(generation)
                              .arg(reason)
-                             .arg(result.error().message()));
+                             .arg(result.error().toString(true).replace('\n', " | ")));
                 return qMakePair(generation, 0);
             }
 

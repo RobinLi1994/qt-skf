@@ -10,6 +10,7 @@
 #include <QCryptographicHash>
 #include <QMutexLocker>
 #include <QTimeZone>
+#include <algorithm>
 #include <cstring>
 
 #include <vector>
@@ -325,6 +326,67 @@ void SkfPlugin::closeAppHandle(const QString& devName, const QString& appName) {
     handles_.remove(appKey);
 }
 
+void SkfPlugin::cleanupRemovedDeviceStateLocked(const QString& devName, const QString& reason) {
+    if (devName.isEmpty()) {
+        qWarning() << "[cleanupRemovedDeviceStateLocked] 设备名为空，跳过定向清理，reason:" << reason;
+        return;
+    }
+
+    const QString prefix = devName + "/";
+    QStringList removedLoginKeys;
+    // 登录缓存和句柄缓存都按 devName 前缀组织。
+    // 设备一旦物理消失，就必须把整棵子树一起清掉，避免后续误复用旧会话。
+    for (auto it = loginCache_.begin(); it != loginCache_.end(); ) {
+        if (it.key().startsWith(prefix)) {
+            removedLoginKeys.append(it.key());
+            it = loginCache_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    QStringList removedHandleKeys;
+    for (auto it = handles_.cbegin(); it != handles_.cend(); ++it) {
+        if (it.key() == devName || it.key().startsWith(prefix)) {
+            removedHandleKeys.append(it.key());
+        }
+    }
+
+    qInfo() << "[cleanupRemovedDeviceStateLocked] 清理已移除设备状态,"
+            << "reason:" << reason
+            << "devName:" << devName
+            << "loginKeys:" << removedLoginKeys
+            << "handleKeys:" << removedHandleKeys;
+
+    closeDevice(devName);
+    devInfoCache_.remove(devName);
+}
+
+QStringList SkfPlugin::collectCachedDeviceNamesLocked() const {
+    // 总线整组掉线时，WaitForDevEvent 可能只上报一个设备名，
+    // 甚至后续 EnumDev 直接返回 SAR_DEVICE_REMOVED。
+    // 这里把所有缓存里出现过的设备名收集出来，供“整体掉线”兜底清理使用。
+    QSet<QString> deviceNames(devInfoCache_.keyBegin(), devInfoCache_.keyEnd());
+
+    for (auto it = loginCache_.cbegin(); it != loginCache_.cend(); ++it) {
+        const QString devName = it.key().section('/', 0, 0);
+        if (!devName.isEmpty()) {
+            deviceNames.insert(devName);
+        }
+    }
+
+    for (auto it = handles_.cbegin(); it != handles_.cend(); ++it) {
+        const QString devName = it.key().section('/', 0, 0);
+        if (!devName.isEmpty()) {
+            deviceNames.insert(devName);
+        }
+    }
+
+    QStringList result = deviceNames.values();
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
 Result<skf::HCONTAINER> SkfPlugin::openContainerHandle(const QString& devName, const QString& appName,
                                                         const QString& containerName) {
     QString key = makeKey(devName, appName, containerName);
@@ -379,6 +441,21 @@ void SkfPlugin::closeContainerHandle(const QString& devName, const QString& appN
 Result<QList<DeviceInfo>> SkfPlugin::enumDevices(bool /*login*/) {
     QMutexLocker locker(&mutex_);
 
+    const auto cleanupAllCachedDevices = [&](const QString& reason, skf::ULONG enumRet)
+            -> Result<QList<DeviceInfo>> {
+        // 设备总线一起掉时，厂商库可能在枚举阶段直接报 SAR_DEVICE_REMOVED，
+        // 此时拿不到“当前设备列表”，只能把本地缓存视为全部失效并整体清空。
+        const QStringList cachedDevs = collectCachedDeviceNamesLocked();
+        qWarning() << "[enumDevices] EnumDev 返回设备已移除，按设备整体掉线处理,"
+                   << "reason:" << reason
+                   << "ret:" << Qt::hex << enumRet
+                   << "cachedDevs:" << cachedDevs;
+        for (const auto& devName : cachedDevs) {
+            cleanupRemovedDeviceStateLocked(devName, reason);
+        }
+        return Result<QList<DeviceInfo>>::ok({});
+    };
+
     if (!lib_ || !lib_->EnumDev) {
         return Result<QList<DeviceInfo>>::err(
             Error(Error::PluginLoadFailed, "SKF 库未加载", "SkfPlugin::enumDevices"));
@@ -398,35 +475,64 @@ Result<QList<DeviceInfo>> SkfPlugin::enumDevices(bool /*login*/) {
         qDebug() << "[enumDevices] EnumDev(1, nullptr, &size) ret:" << Qt::hex << ret
                  << "required size:" << size;
         if (ret != skf::SAR_OK) {
+            // 这里不是普通枚举失败，而是“枚举过程中设备已经整体掉线”。
+            // 与其把错误继续上抛并保留旧缓存，不如直接按 0 台处理并同步清空本地状态。
+            if (ret == skf::SAR_DEVICE_REMOVED) {
+                return cleanupAllCachedDevices("enumDevices.deviceRemovedAfterSizeQuery", ret);
+            }
             qWarning() << "[enumDevices] 双次调用第一步也失败, ret:" << Qt::hex << ret;
             return Result<QList<DeviceInfo>>::err(Error::fromSkf(ret, "SKF_EnumDev"));
         }
         if (size == 0) {
-            devInfoCache_.clear();
+            const QStringList removedDevs = devInfoCache_.keys();
+            if (!removedDevs.isEmpty()) {
+                qInfo() << "[enumDevices] 枚举结果为空，清理所有缓存设备状态，removedDevs:" << removedDevs;
+                for (const auto& removedDev : removedDevs) {
+                    cleanupRemovedDeviceStateLocked(removedDev, "enumDevices.emptyAfterRetry");
+                }
+            }
             return Result<QList<DeviceInfo>>::ok({});
         }
         buffer.resize(static_cast<int>(size));
         buffer.fill('\0');
         ret = lib_->EnumDev(1, buffer.data(), &size);
         if (ret != skf::SAR_OK) {
+            // 第一次查询 size 成功，不代表第二次真正取列表时设备仍然存在。
+            // 若此处返回 DEVICE_REMOVED，同样要按整体掉线兜底清理。
+            if (ret == skf::SAR_DEVICE_REMOVED) {
+                return cleanupAllCachedDevices("enumDevices.deviceRemovedAfterRetry", ret);
+            }
             return Result<QList<DeviceInfo>>::err(Error::fromSkf(ret, "SKF_EnumDev"));
         }
     }
 
     if (size == 0) {
-        devInfoCache_.clear();
+        const QStringList removedDevs = devInfoCache_.keys();
+        if (!removedDevs.isEmpty()) {
+            qInfo() << "[enumDevices] 枚举结果为空，清理所有缓存设备状态，removedDevs:" << removedDevs;
+            for (const auto& removedDev : removedDevs) {
+                cleanupRemovedDeviceStateLocked(removedDev, "enumDevices.empty");
+            }
+        }
         return Result<QList<DeviceInfo>>::ok({});
     }
 
     QStringList devNames = parseNameList(buffer.constData(), size);
     QSet<QString> currentDevs(devNames.begin(), devNames.end());
 
-    // 清理已拔出设备的缓存
-    for (auto it = devInfoCache_.begin(); it != devInfoCache_.end(); ) {
+    // 总线整组掉线时，厂商库可能只上报一个 Removed 事件。
+    // 这里以最新枚举结果兜底清理所有已消失设备的登录缓存和句柄。
+    QStringList removedDevs;
+    for (auto it = devInfoCache_.cbegin(); it != devInfoCache_.cend(); ++it) {
         if (!currentDevs.contains(it.key())) {
-            it = devInfoCache_.erase(it);
-        } else {
-            ++it;
+            removedDevs.append(it.key());
+        }
+    }
+    if (!removedDevs.isEmpty()) {
+        qInfo() << "[enumDevices] 检测到设备已从枚举结果消失，执行兜底清理，currentDevs:" << devNames
+                << "removedDevs:" << removedDevs;
+        for (const auto& removedDev : removedDevs) {
+            cleanupRemovedDeviceStateLocked(removedDev, "enumDevices.diff");
         }
     }
 
@@ -578,10 +684,18 @@ Result<int> SkfPlugin::waitForDeviceEvent() {
     }
 
     QString devNameStr = QString::fromLocal8Bit(devName);
-    qDebug() << "[waitForDeviceEvent] 设备事件:" << event << "devName:" << devNameStr;
+    qDebug() << "[waitForDeviceEvent] 设备事件:" << event
+             << "devName:" << devNameStr
+             << "devNameLen:" << devNameLen;
 
     if (event == static_cast<skf::ULONG>(DeviceEvent::Removed)) {
-        onDeviceRemoved(devNameStr);
+        // 某些厂商库在总线整组掉线时可能不给具体设备名。
+        // 这时不能做定向清理，只能依赖后续 enumDevices() 的枚举差异/整体掉线兜底。
+        if (devNameStr.isEmpty()) {
+            qWarning() << "[waitForDeviceEvent] 收到设备移除事件但设备名为空，等待后续枚举结果兜底清理";
+        } else {
+            onDeviceRemoved(devNameStr);
+        }
     }
 
     return Result<int>::ok(static_cast<int>(event));
@@ -590,20 +704,8 @@ Result<int> SkfPlugin::waitForDeviceEvent() {
 void SkfPlugin::onDeviceRemoved(const QString& devName) {
     QMutexLocker locker(&mutex_);
 
-    qInfo() << "[SkfPlugin::onDeviceRemoved] 设备移除，清理句柄缓存:" << devName;
-
-    // 清理该设备的登录缓存
-    QString prefix = devName + "/";
-    for (auto it = loginCache_.begin(); it != loginCache_.end(); ) {
-        if (it.key().startsWith(prefix)) {
-            it = loginCache_.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    // 级联关闭该设备的所有句柄（容器 → 应用 → 设备），忽略 SKF 库返回值
-    closeDevice(devName);
+    qInfo() << "[SkfPlugin::onDeviceRemoved] 收到设备移除事件，devName:" << devName;
+    cleanupRemovedDeviceStateLocked(devName, "waitForDeviceEvent.removed");
 }
 
 //=== 应用管理 ===
