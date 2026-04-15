@@ -40,6 +40,21 @@ public:
                             const QByteArray& data);
     Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
                         const QByteArray& data, const QByteArray& signature);
+    Result<EncDecTestResult> rsaEncDecTest(const QString& devName, const QString& appName,
+                                           const QString& containerName, bool useSignKey,
+                                           const QString& plainText);
+    Result<EncDecTestResult> sm2EncDecTest(const QString& devName, const QString& appName,
+                                           const QString& containerName, const QString& plainText);
+    Result<QString> rsaEncrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, bool useSignKey,
+                               const QString& plainText);
+    Result<QString> rsaDecrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, bool useSignKey,
+                               const QString& encryptedData);
+    Result<QString> sm2Encrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, const QString& plainText);
+    Result<QString> sm2Decrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, const QString& encryptedData);
 
 private:
     CertService();

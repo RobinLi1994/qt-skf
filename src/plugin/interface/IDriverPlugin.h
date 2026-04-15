@@ -298,6 +298,81 @@ public:
     virtual Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
                                 const QByteArray& data, const QByteArray& signature) = 0;
 
+    /**
+     * @brief RSA 加解密测试
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param useSignKey true=使用签名密钥，false=使用加密密钥
+     * @param plainText 测试原文
+     * @return 加解密测试结果
+     */
+    virtual Result<EncDecTestResult> rsaEncDecTest(const QString& devName, const QString& appName,
+                                                   const QString& containerName, bool useSignKey,
+                                                   const QString& plainText) = 0;
+
+    /**
+     * @brief SM2 加解密测试
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param plainText 测试原文
+     * @return 加解密测试结果
+     */
+    virtual Result<EncDecTestResult> sm2EncDecTest(const QString& devName, const QString& appName,
+                                                   const QString& containerName,
+                                                   const QString& plainText) = 0;
+
+    /**
+     * @brief RSA 公钥加密
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param useSignKey true=使用签名公钥，false=使用加密公钥
+     * @param plainText 原文
+     * @return Base64 密文
+     */
+    virtual Result<QString> rsaEncrypt(const QString& devName, const QString& appName,
+                                       const QString& containerName, bool useSignKey,
+                                       const QString& plainText) = 0;
+
+    /**
+     * @brief RSA 私钥解密
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param useSignKey true=使用签名私钥，false=使用加密私钥
+     * @param encryptedData Base64 密文
+     * @return 解密后的原文
+     */
+    virtual Result<QString> rsaDecrypt(const QString& devName, const QString& appName,
+                                       const QString& containerName, bool useSignKey,
+                                       const QString& encryptedData) = 0;
+
+    /**
+     * @brief SM2 公钥加密
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param plainText 原文
+     * @return Base64 密文
+     */
+    virtual Result<QString> sm2Encrypt(const QString& devName, const QString& appName,
+                                       const QString& containerName,
+                                       const QString& plainText) = 0;
+
+    /**
+     * @brief SM2 私钥解密
+     * @param devName 设备名称
+     * @param appName 应用名称
+     * @param containerName 容器名称
+     * @param encryptedData Base64 密文
+     * @return 解密后的原文
+     */
+    virtual Result<QString> sm2Decrypt(const QString& devName, const QString& appName,
+                                       const QString& containerName,
+                                       const QString& encryptedData) = 0;
+
     //=== 文件操作 ===
 
     /**

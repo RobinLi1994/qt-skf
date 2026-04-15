@@ -78,6 +78,16 @@ struct CertInfo {
 };
 
 /**
+ * @brief 加解密测试结果
+ */
+struct EncDecTestResult {
+    QString plainText;      ///< 输入原文
+    QString encryptedData;  ///< Base64 密文
+    QString decryptedData;  ///< 解密结果
+    bool consistent = false;  ///< 原文与解密结果是否一致
+};
+
+/**
  * @brief 设备事件枚举
  */
 enum class DeviceEvent {
@@ -92,3 +102,4 @@ Q_DECLARE_METATYPE(wekey::DeviceInfo)
 Q_DECLARE_METATYPE(wekey::AppInfo)
 Q_DECLARE_METATYPE(wekey::ContainerInfo)
 Q_DECLARE_METATYPE(wekey::CertInfo)
+Q_DECLARE_METATYPE(wekey::EncDecTestResult)

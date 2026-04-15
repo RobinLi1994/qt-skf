@@ -65,6 +65,8 @@ void SkfLibrary::loadSymbols() {
     ImportECCKeyPair = loadSymbol<skf::PFN_SKF_ImportECCKeyPair>("SKF_ImportECCKeyPair");
     ImportRSAKeyPair = loadSymbol<skf::PFN_SKF_ImportRSAKeyPair>("SKF_ImportRSAKeyPair");
     GenRSAKeyPair = loadSymbol<skf::PFN_SKF_GenRSAKeyPair>("SKF_GenRSAKeyPair");
+    RSADecrypt = loadSymbol<skf::PFN_SKF_RSADecrypt>("SKF_RSADecrypt");
+    ECCPrvKeyDecrypt = loadSymbol<skf::PFN_SKF_ECCPrvKeyDecrypt>("SKF_ECCPrvKeyDecrypt");
     GenRandom = loadSymbol<skf::PFN_SKF_GenRandom>("SKF_GenRandom");
 
     // 对称加密函数 (3 个)

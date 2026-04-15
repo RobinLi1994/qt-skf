@@ -132,6 +132,24 @@ public:
                             const QByteArray& data) override;
     Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
                         const QByteArray& data, const QByteArray& signature) override;
+    Result<EncDecTestResult> rsaEncDecTest(const QString& devName, const QString& appName,
+                                           const QString& containerName, bool useSignKey,
+                                           const QString& plainText) override;
+    Result<EncDecTestResult> sm2EncDecTest(const QString& devName, const QString& appName,
+                                           const QString& containerName,
+                                           const QString& plainText) override;
+    Result<QString> rsaEncrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, bool useSignKey,
+                               const QString& plainText) override;
+    Result<QString> rsaDecrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, bool useSignKey,
+                               const QString& encryptedData) override;
+    Result<QString> sm2Encrypt(const QString& devName, const QString& appName,
+                               const QString& containerName,
+                               const QString& plainText) override;
+    Result<QString> sm2Decrypt(const QString& devName, const QString& appName,
+                               const QString& containerName,
+                               const QString& encryptedData) override;
 
     //--- 文件操作 (4 个方法) ---
 

@@ -102,6 +102,8 @@ public:
     skf::PFN_SKF_ImportECCKeyPair ImportECCKeyPair = nullptr;
     skf::PFN_SKF_ImportRSAKeyPair ImportRSAKeyPair = nullptr;
     skf::PFN_SKF_GenRSAKeyPair GenRSAKeyPair = nullptr;
+    skf::PFN_SKF_RSADecrypt RSADecrypt = nullptr;
+    skf::PFN_SKF_ECCPrvKeyDecrypt ECCPrvKeyDecrypt = nullptr;
     skf::PFN_SKF_GenRandom GenRandom = nullptr;
 
     //=== 对称加密函数指针 (3 个) ===

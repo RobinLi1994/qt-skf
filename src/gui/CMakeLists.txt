@@ -20,6 +20,7 @@ add_library(wekey_gui STATIC
     dialogs/CreateFileDialog.cpp
     dialogs/MessageBox.cpp
     dialogs/SignDialog.cpp
+    dialogs/EncDecTestDialog.cpp
 )
 
 target_include_directories(wekey_gui PUBLIC
