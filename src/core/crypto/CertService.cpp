@@ -13,20 +13,12 @@ namespace wekey {
 
 namespace {
 
-Result<void> validateEncDecPlainText(const QString& plainText, const QString& context) {
-    // 加解密测试入口统一要求非空明文。
-    // 这里在 Service 层拦住，可以避免 UI、API 或未来脚本调用各自重复校验。
-    if (plainText.trimmed().isEmpty()) {
-        return Result<void>::err(
-            Error(Error::InvalidParam, "测试明文不能为空", context));
-    }
-    return Result<void>::ok();
-}
-
-Result<void> validateEncryptedData(const QString& encryptedData, const QString& context) {
-    if (encryptedData.trimmed().isEmpty()) {
-        return Result<void>::err(
-            Error(Error::InvalidParam, "密文不能为空", context));
+// 加解密测试入口统一要求非空输入。
+// 这里在 Service 层拦住，可以避免 UI、API 或未来脚本调用各自重复校验。
+Result<void> validateNonEmpty(const QString& value, const QString& errorMsg,
+                              const QString& context) {
+    if (value.trimmed().isEmpty()) {
+        return Result<void>::err(Error(Error::InvalidParam, errorMsg, context));
     }
     return Result<void>::ok();
 }
@@ -145,7 +137,7 @@ Result<EncDecTestResult> CertService::rsaEncDecTest(const QString& devName, cons
             << "plainPreview:" << buildPlainTextPreview(plainText);
 
     // 先做通用参数校验，确保插件实现只处理“业务有效”的输入。
-    auto validation = validateEncDecPlainText(plainText, "CertService::rsaEncDecTest");
+    auto validation = validateNonEmpty(plainText, "测试明文不能为空", "CertService::rsaEncDecTest");
     if (validation.isErr()) {
         qWarning() << "[CertService::rsaEncDecTest] invalid plainText,"
                    << "devName:" << devName
@@ -201,7 +193,7 @@ Result<EncDecTestResult> CertService::sm2EncDecTest(const QString& devName, cons
             << "plainPreview:" << buildPlainTextPreview(plainText);
 
     // SM2 路径与 RSA 共享同一套明文校验规则，保持前置行为一致。
-    auto validation = validateEncDecPlainText(plainText, "CertService::sm2EncDecTest");
+    auto validation = validateNonEmpty(plainText, "测试明文不能为空", "CertService::sm2EncDecTest");
     if (validation.isErr()) {
         qWarning() << "[CertService::sm2EncDecTest] invalid plainText,"
                    << "devName:" << devName
@@ -245,7 +237,7 @@ Result<EncDecTestResult> CertService::sm2EncDecTest(const QString& devName, cons
 Result<QString> CertService::rsaEncrypt(const QString& devName, const QString& appName,
                                         const QString& containerName, bool useSignKey,
                                         const QString& plainText) {
-    auto validation = validateEncDecPlainText(plainText, "CertService::rsaEncrypt");
+    auto validation = validateNonEmpty(plainText, "测试明文不能为空", "CertService::rsaEncrypt");
     if (validation.isErr()) {
         return Result<QString>::err(validation.error());
     }
@@ -261,7 +253,7 @@ Result<QString> CertService::rsaEncrypt(const QString& devName, const QString& a
 Result<QString> CertService::rsaDecrypt(const QString& devName, const QString& appName,
                                         const QString& containerName, bool useSignKey,
                                         const QString& encryptedData) {
-    auto validation = validateEncryptedData(encryptedData, "CertService::rsaDecrypt");
+    auto validation = validateNonEmpty(encryptedData, "密文不能为空", "CertService::rsaDecrypt");
     if (validation.isErr()) {
         return Result<QString>::err(validation.error());
     }
@@ -276,7 +268,7 @@ Result<QString> CertService::rsaDecrypt(const QString& devName, const QString& a
 
 Result<QString> CertService::sm2Encrypt(const QString& devName, const QString& appName,
                                         const QString& containerName, const QString& plainText) {
-    auto validation = validateEncDecPlainText(plainText, "CertService::sm2Encrypt");
+    auto validation = validateNonEmpty(plainText, "测试明文不能为空", "CertService::sm2Encrypt");
     if (validation.isErr()) {
         return Result<QString>::err(validation.error());
     }
@@ -291,7 +283,7 @@ Result<QString> CertService::sm2Encrypt(const QString& devName, const QString& a
 
 Result<QString> CertService::sm2Decrypt(const QString& devName, const QString& appName,
                                         const QString& containerName, const QString& encryptedData) {
-    auto validation = validateEncryptedData(encryptedData, "CertService::sm2Decrypt");
+    auto validation = validateNonEmpty(encryptedData, "密文不能为空", "CertService::sm2Decrypt");
     if (validation.isErr()) {
         return Result<QString>::err(validation.error());
     }
