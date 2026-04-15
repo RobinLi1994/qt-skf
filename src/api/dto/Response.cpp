@@ -60,6 +60,8 @@ QJsonObject containerInfoToJson(const ContainerInfo& info) {
     obj["containerName"] = info.containerName;
     obj["keyGenerated"] = info.keyGenerated;
     obj["keyType"] = static_cast<int>(info.keyType);
+    obj["signKeyAvailable"] = info.signKeyAvailable;
+    obj["encKeyAvailable"] = info.encKeyAvailable;
     obj["certImported"] = info.certImported;
     return obj;
 }

@@ -1092,11 +1092,45 @@ Result<QList<ContainerInfo>> SkfPlugin::enumContainers(const QString& devName, c
                 skf::ULONG containerType = 0;
                 if (lib_->GetContainerType(hContainer, &containerType) == skf::SAR_OK) {
                     if (containerType == 1) {
-                        info.keyGenerated = true;
                         info.keyType = ContainerInfo::KeyType::RSA;
+                        if (lib_->ExportPublicKey) {
+                            skf::RSAPUBLICKEYBLOB signPubKey;
+                            std::memset(&signPubKey, 0, sizeof(signPubKey));
+                            skf::ULONG signPubKeyLen = sizeof(signPubKey);
+                            const skf::ULONG signKeyRet = lib_->ExportPublicKey(
+                                hContainer, true,
+                                reinterpret_cast<skf::BYTE*>(&signPubKey), &signPubKeyLen);
+                            info.signKeyAvailable = (signKeyRet == skf::SAR_OK);
+
+                            skf::RSAPUBLICKEYBLOB encPubKey;
+                            std::memset(&encPubKey, 0, sizeof(encPubKey));
+                            skf::ULONG encPubKeyLen = sizeof(encPubKey);
+                            const skf::ULONG encKeyRet = lib_->ExportPublicKey(
+                                hContainer, false,
+                                reinterpret_cast<skf::BYTE*>(&encPubKey), &encPubKeyLen);
+                            info.encKeyAvailable = (encKeyRet == skf::SAR_OK);
+                        }
+                        info.keyGenerated = info.signKeyAvailable || info.encKeyAvailable;
                     } else if (containerType == 2) {
-                        info.keyGenerated = true;
                         info.keyType = ContainerInfo::KeyType::SM2;
+                        if (lib_->ExportPublicKey) {
+                            skf::ECCPUBLICKEYBLOB signPubKey;
+                            std::memset(&signPubKey, 0, sizeof(signPubKey));
+                            skf::ULONG signPubKeyLen = sizeof(signPubKey);
+                            const skf::ULONG signKeyRet = lib_->ExportPublicKey(
+                                hContainer, true,
+                                reinterpret_cast<skf::BYTE*>(&signPubKey), &signPubKeyLen);
+                            info.signKeyAvailable = (signKeyRet == skf::SAR_OK);
+
+                            skf::ECCPUBLICKEYBLOB encPubKey;
+                            std::memset(&encPubKey, 0, sizeof(encPubKey));
+                            skf::ULONG encPubKeyLen = sizeof(encPubKey);
+                            const skf::ULONG encKeyRet = lib_->ExportPublicKey(
+                                hContainer, false,
+                                reinterpret_cast<skf::BYTE*>(&encPubKey), &encPubKeyLen);
+                            info.encKeyAvailable = (encKeyRet == skf::SAR_OK);
+                        }
+                        info.keyGenerated = info.signKeyAvailable || info.encKeyAvailable;
                     }
                 }
 

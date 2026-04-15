@@ -26,7 +26,21 @@ EncDecTestDialog::EncDecTestDialog(const QString& devName, const QString& appNam
     , devName_(devName)
     , appName_(appName)
     , containerName_(containerName)
+    , containerInfo_({containerName, false, keyType, true, true, false})
     , keyType_(keyType) {
+    setupUi();
+    updateButtonState();
+}
+
+EncDecTestDialog::EncDecTestDialog(const QString& devName, const QString& appName,
+                                   const QString& containerName, const ContainerInfo& containerInfo,
+                                   QWidget* parent)
+    : QDialog(parent)
+    , devName_(devName)
+    , appName_(appName)
+    , containerName_(containerName)
+    , containerInfo_(containerInfo)
+    , keyType_(containerInfo.keyType) {
     setupUi();
     updateButtonState();
 }
@@ -57,8 +71,13 @@ void EncDecTestDialog::setupUi() {
 
         rsaKeyCombo_ = new ElaComboBox(this);
         UiHelper::styleComboBox(rsaKeyCombo_);
-        rsaKeyCombo_->addItem("签名密钥", true);
-        rsaKeyCombo_->addItem("加密密钥", false);
+        const bool hasExplicitCapabilities = containerInfo_.signKeyAvailable || containerInfo_.encKeyAvailable;
+        if (containerInfo_.signKeyAvailable || !hasExplicitCapabilities) {
+            rsaKeyCombo_->addItem("签名密钥", true);
+        }
+        if (containerInfo_.encKeyAvailable || !hasExplicitCapabilities) {
+            rsaKeyCombo_->addItem("加密密钥", false);
+        }
         mainLayout->addWidget(rsaKeyCombo_);
         mainLayout->addSpacing(8);
     } else {
@@ -197,7 +216,6 @@ void EncDecTestDialog::onEncrypt() {
         : CertService::instance().sm2Encrypt(devName_, appName_, containerName_, plainText);
 
     encryptButton_->setText("开始加密");
-    updateButtonState();
 
     if (result.isErr()) {
         qWarning() << "[EncDecTestDialog::onEncrypt] failed"
@@ -208,7 +226,9 @@ void EncDecTestDialog::onEncrypt() {
         statusLabel_->setText(
             QString("<span style='color:#ff4d4f;'>加密失败：%1</span>")
                 .arg(result.error().friendlyMessage()));
+        encryptedEdit_->clear();
         decryptedEdit_->clear();
+        updateButtonState();
         return;
     }
 

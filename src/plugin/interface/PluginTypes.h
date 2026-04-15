@@ -58,6 +58,8 @@ struct ContainerInfo {
     QString containerName;         ///< 容器名称
     bool keyGenerated = false;     ///< 是否已生成密钥
     KeyType keyType = KeyType::Unknown;  ///< 密钥类型
+    bool signKeyAvailable = false; ///< 是否存在签名密钥
+    bool encKeyAvailable = false;  ///< 是否存在可用于加密/解密测试的加密密钥
     bool certImported = false;     ///< 是否已导入证书
 };
 

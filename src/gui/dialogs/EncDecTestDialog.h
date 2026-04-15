@@ -24,6 +24,9 @@ public:
     explicit EncDecTestDialog(const QString& devName, const QString& appName,
                               const QString& containerName, ContainerInfo::KeyType keyType,
                               QWidget* parent = nullptr);
+    explicit EncDecTestDialog(const QString& devName, const QString& appName,
+                              const QString& containerName, const ContainerInfo& containerInfo,
+                              QWidget* parent = nullptr);
 
 private slots:
     void onEncrypt();
@@ -37,6 +40,7 @@ private:
     QString devName_;
     QString appName_;
     QString containerName_;
+    ContainerInfo containerInfo_;
     ContainerInfo::KeyType keyType_ = ContainerInfo::KeyType::Unknown;
 
     ElaComboBox* rsaKeyCombo_ = nullptr;

@@ -252,8 +252,8 @@ void AppDetailView::refreshContainers() {
             actionLayout->addWidget(exportCertLink);
         }
 
-        // 只有已生成密钥才可以签名
-        if (c.keyGenerated) {
+        // 签名始终走签名密钥槽，必须明确存在签名密钥。
+        if (c.signKeyAvailable) {
             auto* signLink = UiHelper::createActionLink(ElaIconType::FileSignature, "签名");
             connect(signLink, &QLabel::linkActivated, this,
                     [this, cn = c.containerName]() { onSign(cn); });
@@ -263,13 +263,16 @@ void AppDetailView::refreshContainers() {
             actionLayout->addWidget(signLink);
         }
 
-        // 只有容器已经生成密钥且类型明确时，才允许做加解密测试。
-        // 否则用户即使点进去，也无法决定该走 RSA 还是 SM2 路径。
-        if (c.keyGenerated && c.keyType != ContainerInfo::KeyType::Unknown) {
+        // RSA 只要已生成密钥即可测试；SM2 还必须确认存在加密密钥槽。
+        // 否则像“生成密钥/生成 CSR”创建出的签名型 SM2 容器会稳定在第 1 步失败。
+        const bool canEncDecTest = (c.keyType == ContainerInfo::KeyType::RSA
+                                       && (c.signKeyAvailable || c.encKeyAvailable))
+            || (c.keyType == ContainerInfo::KeyType::SM2 && c.encKeyAvailable);
+        if (canEncDecTest) {
             auto* encDecLink = UiHelper::createActionLink(ElaIconType::Key, "加密测试");
             connect(encDecLink, &QLabel::linkActivated, this,
-                    [this, cn = c.containerName, keyType = c.keyType]() {
-                        onEncDecTest(cn, keyType);
+                    [this, containerInfo = c]() {
+                        onEncDecTest(containerInfo);
                     });
             actionLayout->addWidget(encDecLink);
         } else {
@@ -429,11 +432,11 @@ void AppDetailView::onSign(const QString& containerName) {
     dialog.exec();
 }
 
-void AppDetailView::onEncDecTest(const QString& containerName, ContainerInfo::KeyType keyType) {
-    // 对话框内部再根据 keyType 细分交互：
-    // RSA -> 让用户选签名密钥/加密密钥
+void AppDetailView::onEncDecTest(const ContainerInfo& containerInfo) {
+    // 对话框内部再根据容器的真实槽位能力细分交互：
+    // RSA -> 仅展示实际存在的签名密钥/加密密钥选项
     // SM2 -> 固定只走加密密钥测试
-    EncDecTestDialog dialog(devName_, appName_, containerName, keyType, this);
+    EncDecTestDialog dialog(devName_, appName_, containerInfo.containerName, containerInfo, this);
     dialog.exec();
 }
 

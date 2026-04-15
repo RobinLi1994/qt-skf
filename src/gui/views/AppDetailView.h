@@ -55,7 +55,7 @@ private:
     void onImportCert(const QString& containerName);
     void onExportCert(const QString& containerName);
     void onSign(const QString& containerName);
-    void onEncDecTest(const QString& containerName, ContainerInfo::KeyType keyType);
+    void onEncDecTest(const ContainerInfo& containerInfo);
 
     // 文件操作
     void onCreateFile();
