@@ -8,8 +8,8 @@
 #pragma once
 
 #include <QMap>
-#include <QMutex>
 #include <QObject>
+#include <QRecursiveMutex>
 #include <QSet>
 #include <QString>
 #include <memory>
@@ -268,7 +268,7 @@ private:
     QMap<QString, HandleInfo> handles_;  ///< 句柄映射表
     QMap<QString, LoginInfo> loginCache_;  ///< 登录凭据缓存，key = "devName/appName"
     QMap<QString, DeviceInfo> devInfoCache_;  ///< 设备信息缓存，key = deviceName
-    mutable QMutex mutex_;  ///< 线程安全互斥锁
+    mutable QRecursiveMutex mutex_;  ///< 递归锁，允许 import 内部复用公开校验入口
 };
 
 }  // namespace wekey

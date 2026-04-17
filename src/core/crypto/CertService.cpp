@@ -71,6 +71,9 @@ Result<void> CertService::importKeyCert(const QString& devName, const QString& a
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "CertService::importKeyCert"));
     }
+
+    // 导入后的功能校验必须与真实导入处于同一个插件锁内，
+    // 否则中间会暴露出可被其它接口打断的窗口期。
     return plugin->importKeyCert(devName, appName, containerName, sigCert, encCert, encPrivate, nonGM);
 }
 
