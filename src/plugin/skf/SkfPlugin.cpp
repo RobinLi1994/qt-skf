@@ -2186,34 +2186,6 @@ Result<QByteArray> SkfPlugin::generateCsr(const QString& devName, const QString&
 
 //=== 证书管理 ===
 
-Result<void> SkfPlugin::importCert(const QString& devName, const QString& appName, const QString& containerName,
-                                    const QByteArray& certData, bool isSignCert) {
-    QMutexLocker locker(&mutex_);
-
-    auto containerResult = openContainerHandle(devName, appName, containerName);
-    if (containerResult.isErr()) {
-        return Result<void>::err(containerResult.error());
-    }
-
-    if (!lib_->ImportCertificate) {
-        closeContainerHandle(devName, appName, containerName);
-        return Result<void>::err(
-            Error(Error::PluginLoadFailed, "SKF_ImportCertificate 函数不可用", "SkfPlugin::importCert"));
-    }
-
-    skf::ULONG ret = lib_->ImportCertificate(
-        containerResult.value(), isSignCert ? 1 : 0,
-        const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(certData.constData())),
-        static_cast<skf::ULONG>(certData.size()));
-    closeContainerHandle(devName, appName, containerName);
-
-    if (ret != skf::SAR_OK) {
-        return Result<void>::err(Error::fromSkf(ret, "SKF_ImportCertificate"));
-    }
-
-    return Result<void>::ok();
-}
-
 /**
  * @brief 将 GMT-0009 ASN.1 格式的 SM2 加密密钥转换为 GMT-0016 ENVELOPEDKEYBLOB 二进制格式
  *

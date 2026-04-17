@@ -63,16 +63,6 @@ Result<QByteArray> CertService::generateCsr(const QString& devName, const QStrin
     return plugin->generateCsr(devName, appName, containerName, args);
 }
 
-Result<void> CertService::importCert(const QString& devName, const QString& appName, const QString& containerName,
-                                      const QByteArray& certData, bool isSignCert) {
-    auto plugin = PluginManager::instance().activePluginShared();
-    if (!plugin) {
-        return Result<void>::err(
-            Error(Error::NoActiveModule, "驱动模块未激活", "CertService::importCert"));
-    }
-    return plugin->importCert(devName, appName, containerName, certData, isSignCert);
-}
-
 Result<void> CertService::importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
                                          const QByteArray& sigCert, const QByteArray& encCert,
                                          const QByteArray& encPrivate, bool nonGM) {

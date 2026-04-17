@@ -114,10 +114,8 @@ public:
     Result<QByteArray> generateCsr(const QString& devName, const QString& appName, const QString& containerName,
                                     const QVariantMap& args) override;
 
-    //--- 证书管理 (4 个方法) ---
+    //--- 证书管理 (3 个方法) ---
 
-    Result<void> importCert(const QString& devName, const QString& appName, const QString& containerName,
-                            const QByteArray& certData, bool isSignCert) override;
     Result<void> importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
                                const QByteArray& sigCert, const QByteArray& encCert,
                                const QByteArray& encPrivate, bool nonGM) override;

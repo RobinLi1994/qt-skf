@@ -1,6 +1,7 @@
 #include <QtTest>
 
 #include <memory>
+#include <type_traits>
 
 #include "common/Error.h"
 #include "core/crypto/CertService.h"
@@ -33,6 +34,15 @@ public:
 private:
     QtMessageHandler previous_ = nullptr;
 };
+
+template <typename T, typename = void>
+struct HasImportCert : std::false_type {};
+
+template <typename T>
+struct HasImportCert<T, std::void_t<decltype(&T::importCert)>> : std::true_type {};
+
+static_assert(!HasImportCert<IDriverPlugin>::value,
+              "IDriverPlugin should only expose importKeyCert");
 
 class FakeDriverPlugin final : public IDriverPlugin {
 public:
@@ -128,12 +138,6 @@ public:
                                    const QVariantMap&) override {
         return Result<QByteArray>::err(
             Error(Error::Fail, "not implemented", "FakeDriverPlugin::generateCsr"));
-    }
-
-    Result<void> importCert(const QString&, const QString&, const QString&, const QByteArray&,
-                            bool) override {
-        return Result<void>::err(
-            Error(Error::Fail, "not implemented", "FakeDriverPlugin::importCert"));
     }
 
     Result<void> importKeyCert(const QString&, const QString&, const QString&, const QByteArray&,
