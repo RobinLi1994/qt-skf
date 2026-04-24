@@ -3924,7 +3924,7 @@ Result<SkfPlugin::ParsedCertInfo> SkfPlugin::parseDerCertificate(const QByteArra
         if (bnSn) {
             char* hex = BN_bn2hex(bnSn);
             if (hex) {
-                info.serialNumber = QString::fromLatin1(hex).toLower();
+                info.serialNumber = QString::fromLatin1(hex).toUpper();
                 OPENSSL_free(hex);
             }
             BN_free(bnSn);

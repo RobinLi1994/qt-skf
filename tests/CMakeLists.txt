@@ -43,6 +43,28 @@ target_compile_options(enc_dec_dialog_test PRIVATE
 
 add_test(NAME enc_dec_dialog_test COMMAND enc_dec_dialog_test)
 
+add_executable(cert_detail_dialog_test
+    gui/dialogs/CertDetailDialogTest.cpp
+)
+
+target_include_directories(cert_detail_dialog_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(cert_detail_dialog_test PRIVATE
+    Qt6::Core
+    Qt6::Test
+    Qt6::Widgets
+    wekey_gui
+)
+
+target_compile_options(cert_detail_dialog_test PRIVATE
+    $<$<NOT:$<CXX_COMPILER_ID:MSVC>>:-Wno-extra-semi>
+)
+
+add_test(NAME cert_detail_dialog_test COMMAND cert_detail_dialog_test)
+
 add_executable(app_detail_view_test
     gui/views/AppDetailViewTest.cpp
 )
