@@ -64,3 +64,20 @@ target_compile_options(app_detail_view_test PRIVATE
 )
 
 add_test(NAME app_detail_view_test COMMAND app_detail_view_test)
+
+add_executable(skf_plugin_test
+    plugin/skf/SkfPluginTest.cpp
+)
+
+target_include_directories(skf_plugin_test PRIVATE
+    ${CMAKE_SOURCE_DIR}/src
+    ${CMAKE_CURRENT_SOURCE_DIR}
+)
+
+target_link_libraries(skf_plugin_test PRIVATE
+    Qt6::Core
+    Qt6::Test
+    wekey_plugin
+)
+
+add_test(NAME skf_plugin_test COMMAND skf_plugin_test)

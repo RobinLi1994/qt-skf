@@ -388,6 +388,29 @@ QStringList SkfPlugin::collectCachedDeviceNamesLocked() const {
     return result;
 }
 
+bool SkfPlugin::hasActiveDeviceSessionLocked(const QString& devName) const {
+    if (devName.isEmpty()) {
+        return false;
+    }
+
+    const QString prefix = devName + "/";
+
+    for (auto it = loginCache_.cbegin(); it != loginCache_.cend(); ++it) {
+        if (it.key().startsWith(prefix)) {
+            return true;
+        }
+    }
+
+    for (auto it = handles_.cbegin(); it != handles_.cend(); ++it) {
+        const QString& key = it.key();
+        if (key.startsWith(prefix) && key.count('/') >= 1) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 Result<skf::HCONTAINER> SkfPlugin::openContainerHandle(const QString& devName, const QString& appName,
                                                         const QString& containerName) {
     QString key = makeKey(devName, appName, containerName);
@@ -3811,13 +3834,17 @@ Result<void> SkfPlugin::deleteFile(const QString& devName, const QString& appNam
 Result<QByteArray> SkfPlugin::generateRandom(const QString& devName, int count) {
     QMutexLocker locker(&mutex_);
 
+    const bool hasActiveSession = hasActiveDeviceSessionLocked(devName);
+
     auto devResult = openDevice(devName);
     if (devResult.isErr()) {
         return Result<QByteArray>::err(devResult.error());
     }
 
     if (!lib_->GenRandom) {
-        closeDevice(devName);
+        if (!hasActiveSession) {
+            closeDevice(devName);
+        }
         return Result<QByteArray>::err(
             Error(Error::PluginLoadFailed, "SKF_GenRandom 函数不可用", "SkfPlugin::generateRandom"));
     }
@@ -3825,7 +3852,9 @@ Result<QByteArray> SkfPlugin::generateRandom(const QString& devName, int count) 
     QByteArray buffer(count, '\0');
     skf::ULONG ret = lib_->GenRandom(devResult.value(), reinterpret_cast<skf::BYTE*>(buffer.data()),
                                       static_cast<skf::ULONG>(count));
-    closeDevice(devName);
+    if (!hasActiveSession) {
+        closeDevice(devName);
+    }
 
     if (ret != skf::SAR_OK) {
         return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_GenRandom"));
