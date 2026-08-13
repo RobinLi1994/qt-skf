@@ -1,0 +1,371 @@
+{
+  "info": {
+    "_postman_id": "8f3a2c10-6e4b-4a5d-9c01-2b7e5d9f0001",
+    "name": "wekey-skf 对外接口",
+    "description": "wekey-skf（TrustAsia SKF 设备管理工具）本机 HTTP API。\n\n**重要**：调用方必须以响应体中的 `code` 字段判断成败（0=成功），不能只看 HTTP 状态码——PIN 错误、设备拔除等 SKF 硬件错误均返回 HTTP 200 + 非 0 code。\n\nappName、containerName、role 等字段不传时，使用客户端「配置管理」页面设置的默认值（初始：TAGM / TrustAsia / 用户）。\n\n详细文档见 docs/api/对外接口文档.md。",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "version": "1.0.0"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:9001",
+      "description": "API 服务地址，默认本机 9001 端口（端口在「配置管理 → 系统设置」中修改，重启程序后生效）"
+    },
+    {
+      "key": "serialNumber",
+      "value": "",
+      "description": "设备序列号，先调用「枚举设备」获取后填入"
+    }
+  ],
+  "item": [
+    {
+      "name": "公共服务",
+      "item": [
+        {
+          "name": "健康检查",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/health",
+              "host": ["{{baseUrl}}"],
+              "path": ["health"]
+            },
+            "description": "检查 API 服务是否存活，返回服务状态与配置版本号。"
+          },
+          "response": [
+            {
+              "name": "成功示例",
+              "originalRequest": {
+                "method": "GET",
+                "url": { "raw": "{{baseUrl}}/health", "host": ["{{baseUrl}}"], "path": ["health"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 0,\n  \"message\": \"success\",\n  \"data\": {\n    \"status\": \"ok\",\n    \"version\": \"1.0.0\"\n  }\n}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "业务接口",
+      "item": [
+        {
+          "name": "枚举设备",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/enum-dev",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "enum-dev"]
+            },
+            "description": "枚举当前插入的所有 SKF UKey 设备。后续接口通过返回的 serialNumber 定位设备。"
+          },
+          "response": [
+            {
+              "name": "成功示例",
+              "originalRequest": {
+                "method": "GET",
+                "url": { "raw": "{{baseUrl}}/api/v1/enum-dev", "host": ["{{baseUrl}}"], "path": ["api", "v1", "enum-dev"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 0,\n  \"message\": \"success\",\n  \"data\": [\n    {\n      \"deviceName\": \"TrustAsia SKF Device\",\n      \"serialNumber\": \"5FA3038112040001\",\n      \"manufacturer\": \"TrustAsia\",\n      \"label\": \"我的UKey\",\n      \"hwVersion\": \"1.0\",\n      \"firmwareVersion\": \"2.0\",\n      \"isLogin\": true\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "登录应用",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serialNumber\": \"{{serialNumber}}\",\n  \"appName\": \"TAGM\",\n  \"role\": \"user\",\n  \"pin\": \"123456\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/login",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "login"]
+            },
+            "description": "使用 PIN 码登录指定设备上的应用。appName、role 不传时使用「配置管理」页面的默认应用名/默认角色（role 可选 user/admin）。\n\n注意：PIN 错误返回 HTTP 200 + code=167772196。"
+          },
+          "response": [
+            {
+              "name": "登录成功",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/login", "host": ["{{baseUrl}}"], "path": ["api", "v1", "login"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 0,\n  \"message\": \"success\",\n  \"data\": null\n}"
+            },
+            {
+              "name": "PIN 码错误（HTTP 200）",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/login", "host": ["{{baseUrl}}"], "path": ["api", "v1", "login"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 167772196,\n  \"message\": \"PIN 码错误\",\n  \"data\": null\n}"
+            },
+            {
+              "name": "缺少必填字段（HTTP 400）",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/login", "host": ["{{baseUrl}}"], "path": ["api", "v1", "login"] }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "body": "{\n  \"code\": 3,\n  \"message\": \"缺少必填字段：pin\",\n  \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "登出应用",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serialNumber\": \"{{serialNumber}}\",\n  \"appName\": \"TAGM\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/logout",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "logout"]
+            },
+            "description": "登出指定设备上的应用，释放登录会话。"
+          },
+          "response": [
+            {
+              "name": "成功示例",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/logout", "host": ["{{baseUrl}}"], "path": ["api", "v1", "logout"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 0,\n  \"message\": \"success\",\n  \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "生成CSR",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serialNumber\": \"{{serialNumber}}\",\n  \"appName\": \"TAGM\",\n  \"containerName\": \"TrustAsia\",\n  \"keyPairType\": \"SM2_sm2p256v1\",\n  \"renew\": false,\n  \"cname\": \"张三\",\n  \"org\": \"TrustAsia Technologies, Inc.\",\n  \"unit\": \"GMCA\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/csr",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "csr"]
+            },
+            "description": "在指定容器中生成密钥对并输出 PEM 格式 CSR（PKCS#10）。\n\n- 容器不存在时自动创建\n- keyPairType 支持 SM2_*（默认）和 RSA_2048/RSA_3072/RSA_4096，不支持 EC\n- renew=true 会按 keyPairType 重新生成密钥对（覆盖现有密钥）\n- 切换密钥算法时必须 renew=true，否则复用现有密钥，keyPairType 不生效"
+          },
+          "response": [
+            {
+              "name": "成功示例",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/csr", "host": ["{{baseUrl}}"], "path": ["api", "v1", "csr"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 0,\n  \"message\": \"success\",\n  \"data\": {\n    \"csr\": \"-----BEGIN CERTIFICATE REQUEST-----\\nMIIB...\\n-----END CERTIFICATE REQUEST-----\\n\"\n  }\n}"
+            },
+            {
+              "name": "不支持的算法（HTTP 400）",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/csr", "host": ["{{baseUrl}}"], "path": ["api", "v1", "csr"] }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "body": "{\n  \"code\": 3,\n  \"message\": \"不支持的 keyPairType: EC_P256，仅支持 SM2_* 或 RSA_*\",\n  \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "导入证书及密钥",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serialNumber\": \"{{serialNumber}}\",\n  \"appName\": \"TAGM\",\n  \"containerName\": \"TrustAsia\",\n  \"sigCert\": \"-----BEGIN CERTIFICATE-----\\nMIIG...\\n-----END CERTIFICATE-----\",\n  \"encCert\": \"-----BEGIN CERTIFICATE-----\\nMIIG...\\n-----END CERTIFICATE-----\",\n  \"encPrivate\": \"MIIE...\",\n  \"nonGM\": false\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/import-cert",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "import-cert"]
+            },
+            "description": "向容器导入签名证书、加密证书和加密私钥。\n\n- 单证场景只传 sigCert；国密双证场景同时传 sigCert+encCert+encPrivate 三项\n- sigCert/encCert 支持 PEM 或纯 Base64(DER)\n- encPrivate 为 Base64 编码的原始私钥数据\n- 三项至少提供一个；nonGM=true 表示 RSA 容器\n- 传 label 时导入成功后同步修改设备标签"
+          },
+          "response": [
+            {
+              "name": "成功示例",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/import-cert", "host": ["{{baseUrl}}"], "path": ["api", "v1", "import-cert"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 0,\n  \"message\": \"success\",\n  \"data\": null\n}"
+            },
+            {
+              "name": "三项均未提供（HTTP 400）",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/import-cert", "host": ["{{baseUrl}}"], "path": ["api", "v1", "import-cert"] }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "body": "{\n  \"code\": 3,\n  \"message\": \"sigCert、encCert、encPrivate 至少需要提供一个\",\n  \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "导出证书",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/export-cert?serialNumber={{serialNumber}}&appName=TAGM&containerName=TrustAsia",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "export-cert"],
+              "query": [
+                {
+                  "key": "serialNumber",
+                  "value": "{{serialNumber}}",
+                  "description": "设备序列号（必填）"
+                },
+                {
+                  "key": "appName",
+                  "value": "TAGM",
+                  "description": "应用名，不传时使用「配置管理」的默认应用名"
+                },
+                {
+                  "key": "containerName",
+                  "value": "TrustAsia",
+                  "description": "容器名，不传时使用「配置管理」的默认容器名"
+                }
+              ]
+            },
+            "description": "导出容器中的证书信息。返回数组：签名证书（certType=0）在前，加密证书（certType=1）在后；只有一种证书时数组长度为 1。"
+          },
+          "response": [
+            {
+              "name": "成功示例",
+              "originalRequest": {
+                "method": "GET",
+                "url": { "raw": "{{baseUrl}}/api/v1/export-cert?serialNumber={{serialNumber}}", "host": ["{{baseUrl}}"], "path": ["api", "v1", "export-cert"], "query": [{ "key": "serialNumber", "value": "{{serialNumber}}" }] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 0,\n  \"message\": \"success\",\n  \"data\": [\n    {\n      \"subjectDn\": \"CN=张三,O=TrustAsia Technologies\\\\, Inc.,OU=GMCA\",\n      \"commonName\": \"张三\",\n      \"issuerDn\": \"CN=TrustAsia Global SM2 CA\",\n      \"serialNumber\": \"3F2C1A...\",\n      \"certType\": 0,\n      \"pubKeyHash\": \"AB12CD34...\",\n      \"cert\": \"MIIGezCCBGGgAwIBAgIU...\",\n      \"validity\": [\"2026-01-01 00:00:00\", \"2027-01-01 00:00:00\"]\n    }\n  ]\n}"
+            }
+          ]
+        },
+        {
+          "name": "数据签名",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serialNumber\": \"{{serialNumber}}\",\n  \"appName\": \"TAGM\",\n  \"containerName\": \"TrustAsia\",\n  \"data\": \"待签名的原文数据\"\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/sign",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "sign"]
+            },
+            "description": "使用容器内签名私钥签名（SM2→SM3withSM2，RSA→SHA256withRSA）。需先登录。\n\ndata 为原始明文（UTF-8），非 Base64。返回 data 为 Base64 签名值。\n\n验签：对原文（UTF-8 字节）用标准算法验签——SM2 用 SM3withSM2（默认 ID 1234567812345678，签名值为 DER 编码，需裸 R||S 时先 DER 解码）；RSA 用 SHA256withRSA（PKCS#1 v1.5）。\n\n⚠️ 当前版本任何签名失败都统一返回 HTTP 401 + code=9（用户未登录）。"
+          },
+          "response": [
+            {
+              "name": "成功示例",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/sign", "host": ["{{baseUrl}}"], "path": ["api", "v1", "sign"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 0,\n  \"message\": \"success\",\n  \"data\": \"MEUCIQDr7K…（Base64 签名）\"\n}"
+            },
+            {
+              "name": "签名失败（HTTP 401）",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/sign", "host": ["{{baseUrl}}"], "path": ["api", "v1", "sign"] }
+              },
+              "status": "Unauthorized",
+              "code": 401,
+              "body": "{\n  \"code\": 9,\n  \"message\": \"用户未登录\",\n  \"data\": null\n}"
+            }
+          ]
+        },
+        {
+          "name": "生成随机数",
+          "request": {
+            "method": "POST",
+            "header": [
+              { "key": "Content-Type", "value": "application/json" }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"serialNumber\": \"{{serialNumber}}\",\n  \"count\": 16\n}"
+            },
+            "url": {
+              "raw": "{{baseUrl}}/api/v1/random",
+              "host": ["{{baseUrl}}"],
+              "path": ["api", "v1", "random"]
+            },
+            "description": "由 SKF 设备硬件生成随机数。count 为字节数，<=0 用默认值 16，最大 4096。返回 Hex 字符串（长度 count×2）。"
+          },
+          "response": [
+            {
+              "name": "成功示例",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/random", "host": ["{{baseUrl}}"], "path": ["api", "v1", "random"] }
+              },
+              "status": "OK",
+              "code": 200,
+              "body": "{\n  \"code\": 0,\n  \"message\": \"success\",\n  \"data\": {\n    \"randomNum\": \"a1b2c3d4e5f60718293a4b5c6d7e8f90\"\n  }\n}"
+            },
+            {
+              "name": "count 超限（HTTP 400）",
+              "originalRequest": {
+                "method": "POST",
+                "url": { "raw": "{{baseUrl}}/api/v1/random", "host": ["{{baseUrl}}"], "path": ["api", "v1", "random"] }
+              },
+              "status": "Bad Request",
+              "code": 400,
+              "body": "{\n  \"code\": 3,\n  \"message\": \"count 不能超过 4096\",\n  \"data\": null\n}"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
