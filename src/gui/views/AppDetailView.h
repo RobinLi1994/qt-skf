@@ -13,6 +13,8 @@
 #include <QTabWidget>
 #include <QWidget>
 
+#include "plugin/interface/PluginTypes.h"
+
 class ElaPushButton;
 class ElaText;
 
@@ -53,6 +55,7 @@ private:
     void onImportCert(const QString& containerName);
     void onExportCert(const QString& containerName);
     void onSign(const QString& containerName);
+    void onEncDecTest(const ContainerInfo& containerInfo);
 
     // 文件操作
     void onCreateFile();

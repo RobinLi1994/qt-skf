@@ -11,6 +11,7 @@
 #include <QMessageLogger>
 #include <QStandardPaths>
 
+#include "common/AppMetadata.h"
 #include "config/Config.h"
 #include "core/device/DeviceService.h"
 #include "log/Logger.h"
@@ -21,7 +22,7 @@ namespace wekey {
 Application::Application(int& argc, char** argv) : QApplication(argc, argv) {
     // 设置应用程序信息
     setApplicationName("wekey-skf");
-    setApplicationVersion("1.0.0");
+    setApplicationVersion(QString::fromUtf8(appmeta::VERSION));
     setOrganizationName("TrustAsia");
     setOrganizationDomain("trustasia.com");
 }

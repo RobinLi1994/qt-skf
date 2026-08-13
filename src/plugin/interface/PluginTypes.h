@@ -58,6 +58,8 @@ struct ContainerInfo {
     QString containerName;         ///< 容器名称
     bool keyGenerated = false;     ///< 是否已生成密钥
     KeyType keyType = KeyType::Unknown;  ///< 密钥类型
+    bool signKeyAvailable = false; ///< 是否存在签名密钥
+    bool encKeyAvailable = false;  ///< 是否存在可用于加密/解密测试的加密密钥
     bool certImported = false;     ///< 是否已导入证书
 };
 
@@ -78,6 +80,16 @@ struct CertInfo {
 };
 
 /**
+ * @brief 加解密测试结果
+ */
+struct EncDecTestResult {
+    QString plainText;      ///< 输入原文
+    QString encryptedData;  ///< Base64 密文
+    QString decryptedData;  ///< 解密结果
+    bool consistent = false;  ///< 原文与解密结果是否一致
+};
+
+/**
  * @brief 设备事件枚举
  */
 enum class DeviceEvent {
@@ -92,3 +104,4 @@ Q_DECLARE_METATYPE(wekey::DeviceInfo)
 Q_DECLARE_METATYPE(wekey::AppInfo)
 Q_DECLARE_METATYPE(wekey::ContainerInfo)
 Q_DECLARE_METATYPE(wekey::CertInfo)
+Q_DECLARE_METATYPE(wekey::EncDecTestResult)

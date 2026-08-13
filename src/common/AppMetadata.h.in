@@ -1,0 +1,13 @@
+#pragma once
+
+namespace wekey::appmeta {
+
+inline constexpr const char* VERSION = "@PROJECT_VERSION@";
+inline constexpr const char* COPYRIGHT_OWNER = "亚数信息科技（上海）有限公司";
+inline constexpr const char* COPYRIGHT_NOTICE =
+    "Copyright © 2024-@APP_COPYRIGHT_YEAR@ 亚数信息科技（上海）有限公司. All rights reserved.";
+inline constexpr const char* FOOTER_TEXT =
+    "版本 @PROJECT_VERSION@ · Copyright © 2024-@APP_COPYRIGHT_YEAR@ "
+    "亚数信息科技（上海）有限公司";
+
+}  // namespace wekey::appmeta

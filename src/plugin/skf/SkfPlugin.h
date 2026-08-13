@@ -8,8 +8,8 @@
 #pragma once
 
 #include <QMap>
-#include <QMutex>
 #include <QObject>
+#include <QRecursiveMutex>
 #include <QSet>
 #include <QString>
 #include <memory>
@@ -114,10 +114,8 @@ public:
     Result<QByteArray> generateCsr(const QString& devName, const QString& appName, const QString& containerName,
                                     const QVariantMap& args) override;
 
-    //--- 证书管理 (4 个方法) ---
+    //--- 证书管理 (3 个方法) ---
 
-    Result<void> importCert(const QString& devName, const QString& appName, const QString& containerName,
-                            const QByteArray& certData, bool isSignCert) override;
     Result<void> importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
                                const QByteArray& sigCert, const QByteArray& encCert,
                                const QByteArray& encPrivate, bool nonGM) override;
@@ -132,6 +130,24 @@ public:
                             const QByteArray& data) override;
     Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
                         const QByteArray& data, const QByteArray& signature) override;
+    Result<EncDecTestResult> rsaEncDecTest(const QString& devName, const QString& appName,
+                                           const QString& containerName, bool useSignKey,
+                                           const QString& plainText) override;
+    Result<EncDecTestResult> sm2EncDecTest(const QString& devName, const QString& appName,
+                                           const QString& containerName,
+                                           const QString& plainText) override;
+    Result<QString> rsaEncrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, bool useSignKey,
+                               const QString& plainText) override;
+    Result<QString> rsaDecrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, bool useSignKey,
+                               const QString& encryptedData) override;
+    Result<QString> sm2Encrypt(const QString& devName, const QString& appName,
+                               const QString& containerName,
+                               const QString& plainText) override;
+    Result<QString> sm2Decrypt(const QString& devName, const QString& appName,
+                               const QString& containerName,
+                               const QString& encryptedData) override;
 
     //--- 文件操作 (4 个方法) ---
 
@@ -181,6 +197,27 @@ private:
      * @param appName 应用名称
      */
     void closeAppHandle(const QString& devName, const QString& appName);
+
+    /**
+     * @brief 在持锁状态下清理已移除设备的缓存和句柄
+     * @param devName 设备名称
+     * @param reason 清理原因（日志用）
+     */
+    void cleanupRemovedDeviceStateLocked(const QString& devName, const QString& reason);
+
+    /**
+     * @brief 收集当前缓存中涉及的所有设备名（持锁调用）
+     */
+    QStringList collectCachedDeviceNamesLocked() const;
+
+    /**
+     * @brief 判断设备是否仍被已登录应用或子级句柄占用（持锁调用）
+     *
+     * 随机数等无状态接口可以临时直连设备，但若当前设备上仍保留应用登录态、
+     * 应用句柄或容器句柄，就不能再走 closeDevice() 的整棵级联清理，
+     * 否则会把共享会话一并断开。
+     */
+    bool hasActiveDeviceSessionLocked(const QString& devName) const;
 
     /**
      * @brief 打开容器
@@ -240,7 +277,7 @@ private:
     QMap<QString, HandleInfo> handles_;  ///< 句柄映射表
     QMap<QString, LoginInfo> loginCache_;  ///< 登录凭据缓存，key = "devName/appName"
     QMap<QString, DeviceInfo> devInfoCache_;  ///< 设备信息缓存，key = deviceName
-    mutable QMutex mutex_;  ///< 线程安全互斥锁
+    mutable QRecursiveMutex mutex_;  ///< 递归锁，允许 import 内部复用公开校验入口
 };
 
 }  // namespace wekey

@@ -17,7 +17,7 @@ FileService& FileService::instance() {
 FileService::FileService() : QObject(nullptr) {}
 
 Result<QStringList> FileService::enumFiles(const QString& devName, const QString& appName) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<QStringList>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "FileService::enumFiles"));
@@ -26,7 +26,7 @@ Result<QStringList> FileService::enumFiles(const QString& devName, const QString
 }
 
 Result<QByteArray> FileService::readFile(const QString& devName, const QString& appName, const QString& fileName) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<QByteArray>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "FileService::readFile"));
@@ -36,7 +36,7 @@ Result<QByteArray> FileService::readFile(const QString& devName, const QString& 
 
 Result<void> FileService::writeFile(const QString& devName, const QString& appName, const QString& fileName,
                                      const QByteArray& data, int readRights, int writeRights) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "FileService::writeFile"));
@@ -45,7 +45,7 @@ Result<void> FileService::writeFile(const QString& devName, const QString& appNa
 }
 
 Result<void> FileService::deleteFile(const QString& devName, const QString& appName, const QString& fileName) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "FileService::deleteFile"));
@@ -54,7 +54,7 @@ Result<void> FileService::deleteFile(const QString& devName, const QString& appN
 }
 
 Result<QByteArray> FileService::generateRandom(const QString& devName, int count) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<QByteArray>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "FileService::generateRandom"));

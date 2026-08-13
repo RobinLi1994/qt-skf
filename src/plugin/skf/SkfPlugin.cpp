@@ -10,6 +10,7 @@
 #include <QCryptographicHash>
 #include <QMutexLocker>
 #include <QTimeZone>
+#include <algorithm>
 #include <cstring>
 
 #include <vector>
@@ -22,6 +23,7 @@
 #include <openssl/objects.h>
 #include <openssl/core_names.h>
 #include <openssl/param_build.h>
+#include <openssl/rsa.h>
 
 namespace wekey {
 
@@ -325,6 +327,90 @@ void SkfPlugin::closeAppHandle(const QString& devName, const QString& appName) {
     handles_.remove(appKey);
 }
 
+void SkfPlugin::cleanupRemovedDeviceStateLocked(const QString& devName, const QString& reason) {
+    if (devName.isEmpty()) {
+        qWarning() << "[cleanupRemovedDeviceStateLocked] 设备名为空，跳过定向清理，reason:" << reason;
+        return;
+    }
+
+    const QString prefix = devName + "/";
+    QStringList removedLoginKeys;
+    // 登录缓存和句柄缓存都按 devName 前缀组织。
+    // 设备一旦物理消失，就必须把整棵子树一起清掉，避免后续误复用旧会话。
+    for (auto it = loginCache_.begin(); it != loginCache_.end(); ) {
+        if (it.key().startsWith(prefix)) {
+            removedLoginKeys.append(it.key());
+            it = loginCache_.erase(it);
+        } else {
+            ++it;
+        }
+    }
+
+    QStringList removedHandleKeys;
+    for (auto it = handles_.cbegin(); it != handles_.cend(); ++it) {
+        if (it.key() == devName || it.key().startsWith(prefix)) {
+            removedHandleKeys.append(it.key());
+        }
+    }
+
+    qInfo() << "[cleanupRemovedDeviceStateLocked] 清理已移除设备状态,"
+            << "reason:" << reason
+            << "devName:" << devName
+            << "loginKeys:" << removedLoginKeys
+            << "handleKeys:" << removedHandleKeys;
+
+    closeDevice(devName);
+    devInfoCache_.remove(devName);
+}
+
+QStringList SkfPlugin::collectCachedDeviceNamesLocked() const {
+    // 总线整组掉线时，WaitForDevEvent 可能只上报一个设备名，
+    // 甚至后续 EnumDev 直接返回 SAR_DEVICE_REMOVED。
+    // 这里把所有缓存里出现过的设备名收集出来，供“整体掉线”兜底清理使用。
+    QSet<QString> deviceNames(devInfoCache_.keyBegin(), devInfoCache_.keyEnd());
+
+    for (auto it = loginCache_.cbegin(); it != loginCache_.cend(); ++it) {
+        const QString devName = it.key().section('/', 0, 0);
+        if (!devName.isEmpty()) {
+            deviceNames.insert(devName);
+        }
+    }
+
+    for (auto it = handles_.cbegin(); it != handles_.cend(); ++it) {
+        const QString devName = it.key().section('/', 0, 0);
+        if (!devName.isEmpty()) {
+            deviceNames.insert(devName);
+        }
+    }
+
+    QStringList result = deviceNames.values();
+    std::sort(result.begin(), result.end());
+    return result;
+}
+
+bool SkfPlugin::hasActiveDeviceSessionLocked(const QString& devName) const {
+    if (devName.isEmpty()) {
+        return false;
+    }
+
+    const QString prefix = devName + "/";
+
+    for (auto it = loginCache_.cbegin(); it != loginCache_.cend(); ++it) {
+        if (it.key().startsWith(prefix)) {
+            return true;
+        }
+    }
+
+    for (auto it = handles_.cbegin(); it != handles_.cend(); ++it) {
+        const QString& key = it.key();
+        if (key.startsWith(prefix) && key.count('/') >= 1) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 Result<skf::HCONTAINER> SkfPlugin::openContainerHandle(const QString& devName, const QString& appName,
                                                         const QString& containerName) {
     QString key = makeKey(devName, appName, containerName);
@@ -379,6 +465,21 @@ void SkfPlugin::closeContainerHandle(const QString& devName, const QString& appN
 Result<QList<DeviceInfo>> SkfPlugin::enumDevices(bool /*login*/) {
     QMutexLocker locker(&mutex_);
 
+    const auto cleanupAllCachedDevices = [&](const QString& reason, skf::ULONG enumRet)
+            -> Result<QList<DeviceInfo>> {
+        // 设备总线一起掉时，厂商库可能在枚举阶段直接报 SAR_DEVICE_REMOVED，
+        // 此时拿不到“当前设备列表”，只能把本地缓存视为全部失效并整体清空。
+        const QStringList cachedDevs = collectCachedDeviceNamesLocked();
+        qWarning() << "[enumDevices] EnumDev 返回设备已移除，按设备整体掉线处理,"
+                   << "reason:" << reason
+                   << "ret:" << Qt::hex << enumRet
+                   << "cachedDevs:" << cachedDevs;
+        for (const auto& devName : cachedDevs) {
+            cleanupRemovedDeviceStateLocked(devName, reason);
+        }
+        return Result<QList<DeviceInfo>>::ok({});
+    };
+
     if (!lib_ || !lib_->EnumDev) {
         return Result<QList<DeviceInfo>>::err(
             Error(Error::PluginLoadFailed, "SKF 库未加载", "SkfPlugin::enumDevices"));
@@ -398,35 +499,64 @@ Result<QList<DeviceInfo>> SkfPlugin::enumDevices(bool /*login*/) {
         qDebug() << "[enumDevices] EnumDev(1, nullptr, &size) ret:" << Qt::hex << ret
                  << "required size:" << size;
         if (ret != skf::SAR_OK) {
+            // 这里不是普通枚举失败，而是“枚举过程中设备已经整体掉线”。
+            // 与其把错误继续上抛并保留旧缓存，不如直接按 0 台处理并同步清空本地状态。
+            if (ret == skf::SAR_DEVICE_REMOVED) {
+                return cleanupAllCachedDevices("enumDevices.deviceRemovedAfterSizeQuery", ret);
+            }
             qWarning() << "[enumDevices] 双次调用第一步也失败, ret:" << Qt::hex << ret;
             return Result<QList<DeviceInfo>>::err(Error::fromSkf(ret, "SKF_EnumDev"));
         }
         if (size == 0) {
-            devInfoCache_.clear();
+            const QStringList removedDevs = devInfoCache_.keys();
+            if (!removedDevs.isEmpty()) {
+                qInfo() << "[enumDevices] 枚举结果为空，清理所有缓存设备状态，removedDevs:" << removedDevs;
+                for (const auto& removedDev : removedDevs) {
+                    cleanupRemovedDeviceStateLocked(removedDev, "enumDevices.emptyAfterRetry");
+                }
+            }
             return Result<QList<DeviceInfo>>::ok({});
         }
         buffer.resize(static_cast<int>(size));
         buffer.fill('\0');
         ret = lib_->EnumDev(1, buffer.data(), &size);
         if (ret != skf::SAR_OK) {
+            // 第一次查询 size 成功，不代表第二次真正取列表时设备仍然存在。
+            // 若此处返回 DEVICE_REMOVED，同样要按整体掉线兜底清理。
+            if (ret == skf::SAR_DEVICE_REMOVED) {
+                return cleanupAllCachedDevices("enumDevices.deviceRemovedAfterRetry", ret);
+            }
             return Result<QList<DeviceInfo>>::err(Error::fromSkf(ret, "SKF_EnumDev"));
         }
     }
 
     if (size == 0) {
-        devInfoCache_.clear();
+        const QStringList removedDevs = devInfoCache_.keys();
+        if (!removedDevs.isEmpty()) {
+            qInfo() << "[enumDevices] 枚举结果为空，清理所有缓存设备状态，removedDevs:" << removedDevs;
+            for (const auto& removedDev : removedDevs) {
+                cleanupRemovedDeviceStateLocked(removedDev, "enumDevices.empty");
+            }
+        }
         return Result<QList<DeviceInfo>>::ok({});
     }
 
     QStringList devNames = parseNameList(buffer.constData(), size);
     QSet<QString> currentDevs(devNames.begin(), devNames.end());
 
-    // 清理已拔出设备的缓存
-    for (auto it = devInfoCache_.begin(); it != devInfoCache_.end(); ) {
+    // 总线整组掉线时，厂商库可能只上报一个 Removed 事件。
+    // 这里以最新枚举结果兜底清理所有已消失设备的登录缓存和句柄。
+    QStringList removedDevs;
+    for (auto it = devInfoCache_.cbegin(); it != devInfoCache_.cend(); ++it) {
         if (!currentDevs.contains(it.key())) {
-            it = devInfoCache_.erase(it);
-        } else {
-            ++it;
+            removedDevs.append(it.key());
+        }
+    }
+    if (!removedDevs.isEmpty()) {
+        qInfo() << "[enumDevices] 检测到设备已从枚举结果消失，执行兜底清理，currentDevs:" << devNames
+                << "removedDevs:" << removedDevs;
+        for (const auto& removedDev : removedDevs) {
+            cleanupRemovedDeviceStateLocked(removedDev, "enumDevices.diff");
         }
     }
 
@@ -578,10 +708,18 @@ Result<int> SkfPlugin::waitForDeviceEvent() {
     }
 
     QString devNameStr = QString::fromLocal8Bit(devName);
-    qDebug() << "[waitForDeviceEvent] 设备事件:" << event << "devName:" << devNameStr;
+    qDebug() << "[waitForDeviceEvent] 设备事件:" << event
+             << "devName:" << devNameStr
+             << "devNameLen:" << devNameLen;
 
     if (event == static_cast<skf::ULONG>(DeviceEvent::Removed)) {
-        onDeviceRemoved(devNameStr);
+        // 某些厂商库在总线整组掉线时可能不给具体设备名。
+        // 这时不能做定向清理，只能依赖后续 enumDevices() 的枚举差异/整体掉线兜底。
+        if (devNameStr.isEmpty()) {
+            qWarning() << "[waitForDeviceEvent] 收到设备移除事件但设备名为空，等待后续枚举结果兜底清理";
+        } else {
+            onDeviceRemoved(devNameStr);
+        }
     }
 
     return Result<int>::ok(static_cast<int>(event));
@@ -590,20 +728,8 @@ Result<int> SkfPlugin::waitForDeviceEvent() {
 void SkfPlugin::onDeviceRemoved(const QString& devName) {
     QMutexLocker locker(&mutex_);
 
-    qInfo() << "[SkfPlugin::onDeviceRemoved] 设备移除，清理句柄缓存:" << devName;
-
-    // 清理该设备的登录缓存
-    QString prefix = devName + "/";
-    for (auto it = loginCache_.begin(); it != loginCache_.end(); ) {
-        if (it.key().startsWith(prefix)) {
-            it = loginCache_.erase(it);
-        } else {
-            ++it;
-        }
-    }
-
-    // 级联关闭该设备的所有句柄（容器 → 应用 → 设备），忽略 SKF 库返回值
-    closeDevice(devName);
+    qInfo() << "[SkfPlugin::onDeviceRemoved] 收到设备移除事件，devName:" << devName;
+    cleanupRemovedDeviceStateLocked(devName, "waitForDeviceEvent.removed");
 }
 
 //=== 应用管理 ===
@@ -866,7 +992,7 @@ Result<void> SkfPlugin::unlockPin(const QString& devName, const QString& appName
 }
 
 Result<int> SkfPlugin::getRetryCount(const QString& devName, const QString& appName,
-                                      const QString& role, const QString& pin) {
+                                      const QString& role, const QString& /*pin*/) {
     QMutexLocker locker(&mutex_);
 
     auto appResult = openAppHandle(devName, appName);
@@ -874,21 +1000,27 @@ Result<int> SkfPlugin::getRetryCount(const QString& devName, const QString& appN
         return Result<int>::err(appResult.error());
     }
 
-    if (!lib_->VerifyPIN) {
+    if (!lib_->GetPINInfo) {
         closeAppHandle(devName, appName);
         return Result<int>::err(
-            Error(Error::PluginLoadFailed, "SKF_VerifyPIN 函数不可用", "SkfPlugin::getRetryCount"));
+            Error(Error::PluginLoadFailed, "SKF_GetPINInfo 函数不可用", "SkfPlugin::getRetryCount"));
     }
 
     skf::ULONG pinType = (role.toLower() == "admin") ? 0 : 1;
+    skf::ULONG maxRetry = 0;
     skf::ULONG retryCount = 0;
-
-    // 用传入的 PIN 调用 VerifyPIN 获取剩余次数（会失败但返回 retryCount）
-    QByteArray pinBytes = pin.toLocal8Bit();
-    lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
-    qDebug() << "[getRetryCount] role:" << role << "retryCount:" << retryCount;
+    skf::BOOL defaultPin = 0;
+    skf::ULONG ret = lib_->GetPINInfo(appResult.value(), pinType, &maxRetry, &retryCount, &defaultPin);
     closeAppHandle(devName, appName);
 
+    if (ret != skf::SAR_OK) {
+        return Result<int>::err(Error::fromSkf(ret, "SKF_GetPINInfo"));
+    }
+
+    qDebug() << "[getRetryCount] role:" << role
+             << "maxRetry:" << maxRetry
+             << "retryCount:" << retryCount
+             << "defaultPin:" << (defaultPin != 0);
     return Result<int>::ok(static_cast<int>(retryCount));
 }
 
@@ -983,11 +1115,45 @@ Result<QList<ContainerInfo>> SkfPlugin::enumContainers(const QString& devName, c
                 skf::ULONG containerType = 0;
                 if (lib_->GetContainerType(hContainer, &containerType) == skf::SAR_OK) {
                     if (containerType == 1) {
-                        info.keyGenerated = true;
                         info.keyType = ContainerInfo::KeyType::RSA;
+                        if (lib_->ExportPublicKey) {
+                            skf::RSAPUBLICKEYBLOB signPubKey;
+                            std::memset(&signPubKey, 0, sizeof(signPubKey));
+                            skf::ULONG signPubKeyLen = sizeof(signPubKey);
+                            const skf::ULONG signKeyRet = lib_->ExportPublicKey(
+                                hContainer, true,
+                                reinterpret_cast<skf::BYTE*>(&signPubKey), &signPubKeyLen);
+                            info.signKeyAvailable = (signKeyRet == skf::SAR_OK);
+
+                            skf::RSAPUBLICKEYBLOB encPubKey;
+                            std::memset(&encPubKey, 0, sizeof(encPubKey));
+                            skf::ULONG encPubKeyLen = sizeof(encPubKey);
+                            const skf::ULONG encKeyRet = lib_->ExportPublicKey(
+                                hContainer, false,
+                                reinterpret_cast<skf::BYTE*>(&encPubKey), &encPubKeyLen);
+                            info.encKeyAvailable = (encKeyRet == skf::SAR_OK);
+                        }
+                        info.keyGenerated = info.signKeyAvailable || info.encKeyAvailable;
                     } else if (containerType == 2) {
-                        info.keyGenerated = true;
                         info.keyType = ContainerInfo::KeyType::SM2;
+                        if (lib_->ExportPublicKey) {
+                            skf::ECCPUBLICKEYBLOB signPubKey;
+                            std::memset(&signPubKey, 0, sizeof(signPubKey));
+                            skf::ULONG signPubKeyLen = sizeof(signPubKey);
+                            const skf::ULONG signKeyRet = lib_->ExportPublicKey(
+                                hContainer, true,
+                                reinterpret_cast<skf::BYTE*>(&signPubKey), &signPubKeyLen);
+                            info.signKeyAvailable = (signKeyRet == skf::SAR_OK);
+
+                            skf::ECCPUBLICKEYBLOB encPubKey;
+                            std::memset(&encPubKey, 0, sizeof(encPubKey));
+                            skf::ULONG encPubKeyLen = sizeof(encPubKey);
+                            const skf::ULONG encKeyRet = lib_->ExportPublicKey(
+                                hContainer, false,
+                                reinterpret_cast<skf::BYTE*>(&encPubKey), &encPubKeyLen);
+                            info.encKeyAvailable = (encKeyRet == skf::SAR_OK);
+                        }
+                        info.keyGenerated = info.signKeyAvailable || info.encKeyAvailable;
                     }
                 }
 
@@ -1340,6 +1506,287 @@ EVP_PKEY* createRsaEvpPKey(const skf::RSAPUBLICKEYBLOB& blob) {
 
     EVP_PKEY_CTX_free(ctx);
     return pkey;
+}
+
+QString collectOpenSslErrors() {
+    // OpenSSL 绝大多数失败原因都挂在线程本地错误栈里。
+    // 统一拉平为字符串，便于在 Result<Error> 中向上透传。
+    QStringList errors;
+    unsigned long err = 0;
+    while ((err = ERR_get_error()) != 0) {
+        errors.append(QString::fromLatin1(ERR_error_string(err, nullptr)));
+    }
+    return errors.join("; ");
+}
+
+Result<QByteArray> rsaPublicEncryptPkcs1(EVP_PKEY* pkey, const QByteArray& plainBytes) {
+    if (!pkey) {
+        return Result<QByteArray>::err(
+            Error(Error::Fail, "RSA 公钥无效", "rsaPublicEncryptPkcs1"));
+    }
+
+    EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new(pkey, nullptr);
+    if (!ctx) {
+        return Result<QByteArray>::err(
+            Error(Error::Fail,
+                  QString("创建 RSA 加密上下文失败: %1").arg(collectOpenSslErrors()),
+                  "rsaPublicEncryptPkcs1"));
+    }
+
+    // Java 端使用 "RSA/ECB/PKCS1Padding"。
+    // 这里显式设置 RSA_PKCS1_PADDING，保证桌面端与服务端密文语义一致。
+    if (EVP_PKEY_encrypt_init(ctx) <= 0 ||
+        EVP_PKEY_CTX_set_rsa_padding(ctx, RSA_PKCS1_PADDING) <= 0) {
+        QString error = collectOpenSslErrors();
+        EVP_PKEY_CTX_free(ctx);
+        return Result<QByteArray>::err(
+            Error(Error::Fail, QString("初始化 RSA 加密失败: %1").arg(error),
+                  "rsaPublicEncryptPkcs1"));
+    }
+
+    size_t encryptedLen = 0;
+    if (EVP_PKEY_encrypt(ctx, nullptr, &encryptedLen,
+                         reinterpret_cast<const unsigned char*>(plainBytes.constData()),
+                         static_cast<size_t>(plainBytes.size())) <= 0) {
+        QString error = collectOpenSslErrors();
+        EVP_PKEY_CTX_free(ctx);
+        return Result<QByteArray>::err(
+            Error(Error::Fail, QString("获取 RSA 密文长度失败: %1").arg(error),
+                  "rsaPublicEncryptPkcs1"));
+    }
+
+    QByteArray encrypted(static_cast<int>(encryptedLen), Qt::Uninitialized);
+    if (EVP_PKEY_encrypt(ctx, reinterpret_cast<unsigned char*>(encrypted.data()), &encryptedLen,
+                         reinterpret_cast<const unsigned char*>(plainBytes.constData()),
+                         static_cast<size_t>(plainBytes.size())) <= 0) {
+        QString error = collectOpenSslErrors();
+        EVP_PKEY_CTX_free(ctx);
+        return Result<QByteArray>::err(
+            Error(Error::Fail, QString("RSA 公钥加密失败: %1").arg(error),
+                  "rsaPublicEncryptPkcs1"));
+    }
+
+    EVP_PKEY_CTX_free(ctx);
+    encrypted.resize(static_cast<int>(encryptedLen));
+    return Result<QByteArray>::ok(encrypted);
+}
+
+QByteArray bigNumToFixedBytes(const BIGNUM* bn, int width) {
+    // SM2 DER 密文里的 x/y 是 ASN.1 INTEGER，可能因为大正数编码规则带前导 0。
+    // 这里统一压到固定 32 字节，后续才能拼出标准的 C1C3C2 原始密文。
+    QByteArray bytes(width, '\0');
+    if (!bn) {
+        return bytes;
+    }
+
+    int bnLen = BN_num_bytes(bn);
+    if (bnLen <= 0) {
+        return bytes;
+    }
+
+    QByteArray tmp(bnLen, Qt::Uninitialized);
+    BN_bn2bin(bn, reinterpret_cast<unsigned char*>(tmp.data()));
+    if (bnLen >= width) {
+        std::memcpy(bytes.data(), tmp.constData() + (bnLen - width), static_cast<size_t>(width));
+    } else {
+        std::memcpy(bytes.data() + (width - bnLen), tmp.constData(), static_cast<size_t>(bnLen));
+    }
+    return bytes;
+}
+
+Result<QByteArray> decodeSm2DerCipherToC1C3C2(const QByteArray& derCipher) {
+    // OpenSSL 3 的 EVP_PKEY_encrypt 在 SM2 下返回 ASN.1 DER 结构，
+    // 但 SKF_ECCPrvKeyDecrypt 需要的是 GM/T 0016 风格的原始 C1C3C2 字节串。
+    // 这里负责做“OpenSSL 输出 -> SKF 输入”的桥接转换。
+    const unsigned char* p = reinterpret_cast<const unsigned char*>(derCipher.constData());
+    STACK_OF(ASN1_TYPE)* seq = d2i_ASN1_SEQUENCE_ANY(nullptr, &p, derCipher.size());
+    if (!seq) {
+        return Result<QByteArray>::err(
+            Error(Error::Fail, QString("SM2 密文 DER 解码失败: %1").arg(collectOpenSslErrors()),
+                  "decodeSm2DerCipherToC1C3C2"));
+    }
+
+    if (sk_ASN1_TYPE_num(seq) != 4) {
+        sk_ASN1_TYPE_pop_free(seq, ASN1_TYPE_free);
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 密文 DER 结构无效", "decodeSm2DerCipherToC1C3C2"));
+    }
+
+    auto* xType = sk_ASN1_TYPE_value(seq, 0);
+    auto* yType = sk_ASN1_TYPE_value(seq, 1);
+    auto* c3Type = sk_ASN1_TYPE_value(seq, 2);
+    auto* c2Type = sk_ASN1_TYPE_value(seq, 3);
+    if (!xType || !yType || !c3Type || !c2Type ||
+        xType->type != V_ASN1_INTEGER ||
+        yType->type != V_ASN1_INTEGER ||
+        c3Type->type != V_ASN1_OCTET_STRING ||
+        c2Type->type != V_ASN1_OCTET_STRING) {
+        sk_ASN1_TYPE_pop_free(seq, ASN1_TYPE_free);
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 密文 DER 字段类型无效", "decodeSm2DerCipherToC1C3C2"));
+    }
+
+    BIGNUM* bnX = ASN1_INTEGER_to_BN(xType->value.integer, nullptr);
+    BIGNUM* bnY = ASN1_INTEGER_to_BN(yType->value.integer, nullptr);
+    if (!bnX || !bnY) {
+        BN_free(bnX);
+        BN_free(bnY);
+        sk_ASN1_TYPE_pop_free(seq, ASN1_TYPE_free);
+        return Result<QByteArray>::err(
+            Error(Error::Fail, QString("SM2 密文坐标转换失败: %1").arg(collectOpenSslErrors()),
+                  "decodeSm2DerCipherToC1C3C2"));
+    }
+
+    QByteArray x = bigNumToFixedBytes(bnX, 32);
+    QByteArray y = bigNumToFixedBytes(bnY, 32);
+    QByteArray c3(reinterpret_cast<const char*>(ASN1_STRING_get0_data(c3Type->value.octet_string)),
+                  ASN1_STRING_length(c3Type->value.octet_string));
+    QByteArray c2(reinterpret_cast<const char*>(ASN1_STRING_get0_data(c2Type->value.octet_string)),
+                  ASN1_STRING_length(c2Type->value.octet_string));
+
+    BN_free(bnX);
+    BN_free(bnY);
+    sk_ASN1_TYPE_pop_free(seq, ASN1_TYPE_free);
+
+    if (c3.size() != 32) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 密文哈希长度无效", "decodeSm2DerCipherToC1C3C2"));
+    }
+
+    // 目标格式：
+    // 0x04 || X(32) || Y(32) || C3(32) || C2(n)
+    QByteArray raw;
+    raw.reserve(1 + x.size() + y.size() + c3.size() + c2.size());
+    raw.append(char(0x04));
+    raw.append(x);
+    raw.append(y);
+    raw.append(c3);
+    raw.append(c2);
+    return Result<QByteArray>::ok(raw);
+}
+
+Result<QByteArray> sm2PublicEncrypt(EVP_PKEY* pkey, const QByteArray& plainBytes) {
+    if (!pkey) {
+        return Result<QByteArray>::err(
+            Error(Error::Fail, "SM2 公钥无效", "sm2PublicEncrypt"));
+    }
+
+    EVP_PKEY_CTX* ctx = EVP_PKEY_CTX_new(pkey, nullptr);
+    if (!ctx) {
+        return Result<QByteArray>::err(
+            Error(Error::Fail,
+                  QString("创建 SM2 加密上下文失败: %1").arg(collectOpenSslErrors()),
+                  "sm2PublicEncrypt"));
+    }
+
+    // createSm2EvpPKey() 已经把公钥构造成 SM2 类型的 EVP_PKEY，
+    // 这里直接走 EVP_PKEY_encrypt 即可。
+    if (EVP_PKEY_encrypt_init(ctx) <= 0) {
+        QString error = collectOpenSslErrors();
+        EVP_PKEY_CTX_free(ctx);
+        return Result<QByteArray>::err(
+            Error(Error::Fail, QString("初始化 SM2 加密失败: %1").arg(error),
+                  "sm2PublicEncrypt"));
+    }
+
+    size_t derLen = 0;
+    if (EVP_PKEY_encrypt(ctx, nullptr, &derLen,
+                         reinterpret_cast<const unsigned char*>(plainBytes.constData()),
+                         static_cast<size_t>(plainBytes.size())) <= 0) {
+        QString error = collectOpenSslErrors();
+        EVP_PKEY_CTX_free(ctx);
+        return Result<QByteArray>::err(
+            Error(Error::Fail, QString("获取 SM2 密文长度失败: %1").arg(error),
+                  "sm2PublicEncrypt"));
+    }
+
+    QByteArray derCipher(static_cast<int>(derLen), Qt::Uninitialized);
+    if (EVP_PKEY_encrypt(ctx, reinterpret_cast<unsigned char*>(derCipher.data()), &derLen,
+                         reinterpret_cast<const unsigned char*>(plainBytes.constData()),
+                         static_cast<size_t>(plainBytes.size())) <= 0) {
+        QString error = collectOpenSslErrors();
+        EVP_PKEY_CTX_free(ctx);
+        return Result<QByteArray>::err(
+            Error(Error::Fail, QString("SM2 公钥加密失败: %1").arg(error),
+                  "sm2PublicEncrypt"));
+    }
+
+    EVP_PKEY_CTX_free(ctx);
+    derCipher.resize(static_cast<int>(derLen));
+    return decodeSm2DerCipherToC1C3C2(derCipher);
+}
+
+Result<QByteArray> rsaPrivateDecryptWithSkf(SkfLibrary* lib, skf::HCONTAINER hContainer,
+                                            bool useSignKey, const QByteArray& encryptedBytes) {
+    if (!lib || !lib->RSADecrypt) {
+        return Result<QByteArray>::err(
+            Error(Error::PluginLoadFailed, "SKF_RSADecrypt 函数不可用", "rsaPrivateDecryptWithSkf"));
+    }
+
+    // SKF 系列接口普遍采用“两次调用”模式：
+    // 第一次传空输出缓冲区取长度，第二次再按长度取真实结果。
+    skf::ULONG plainLen = 0;
+    skf::ULONG ret = lib->RSADecrypt(
+        hContainer, useSignKey ? 1 : 0,
+        const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(encryptedBytes.constData())),
+        static_cast<skf::ULONG>(encryptedBytes.size()), nullptr, &plainLen);
+    if (ret != skf::SAR_OK) {
+        return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_RSADecrypt"));
+    }
+
+    QByteArray plain(static_cast<int>(plainLen), Qt::Uninitialized);
+    ret = lib->RSADecrypt(
+        hContainer, useSignKey ? 1 : 0,
+        const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(encryptedBytes.constData())),
+        static_cast<skf::ULONG>(encryptedBytes.size()),
+        reinterpret_cast<skf::BYTE*>(plain.data()), &plainLen);
+    if (ret != skf::SAR_OK) {
+        return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_RSADecrypt"));
+    }
+
+    plain.resize(static_cast<int>(plainLen));
+    return Result<QByteArray>::ok(plain);
+}
+
+Result<QByteArray> sm2PrivateDecryptWithSkf(SkfLibrary* lib, skf::HCONTAINER hContainer,
+                                            const QByteArray& cipherBytes) {
+    if (!lib || !lib->ECCPrvKeyDecrypt) {
+        return Result<QByteArray>::err(
+            Error(Error::PluginLoadFailed, "SKF_ECCPrvKeyDecrypt 函数不可用",
+                  "sm2PrivateDecryptWithSkf"));
+    }
+
+    if (cipherBytes.size() < 98 || cipherBytes.at(0) != char(0x04)) {
+        return Result<QByteArray>::err(
+            Error(Error::InvalidParam, "SM2 密文格式无效", "sm2PrivateDecryptWithSkf"));
+    }
+
+    // 原始 C1C3C2 需要重新组装成 ECCCIPHERBLOB：
+    // x/y 在 SKF 结构中各占 64 字节，实际 32 字节数据要右对齐写入后半段。
+    int cipherLen = cipherBytes.size() - 97;
+    QByteArray blobBuffer(static_cast<int>(sizeof(skf::ECCCIPHERBLOB) - 1 + cipherLen), '\0');
+    auto* blob = reinterpret_cast<skf::ECCCIPHERBLOB*>(blobBuffer.data());
+    std::memcpy(blob->xCoordinate + 32, cipherBytes.constData() + 1, 32);
+    std::memcpy(blob->yCoordinate + 32, cipherBytes.constData() + 33, 32);
+    std::memcpy(blob->hash, cipherBytes.constData() + 65, 32);
+    blob->cipherLen = static_cast<skf::ULONG>(cipherLen);
+    std::memcpy(blob->cipherData, cipherBytes.constData() + 97, static_cast<size_t>(cipherLen));
+
+    skf::ULONG plainLen = 0;
+    skf::ULONG ret = lib->ECCPrvKeyDecrypt(hContainer, blob, nullptr, &plainLen);
+    if (ret != skf::SAR_OK) {
+        return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_ECCPrvKeyDecrypt"));
+    }
+
+    QByteArray plain(static_cast<int>(plainLen), Qt::Uninitialized);
+    ret = lib->ECCPrvKeyDecrypt(hContainer, blob, reinterpret_cast<skf::BYTE*>(plain.data()),
+                                &plainLen);
+    if (ret != skf::SAR_OK) {
+        return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_ECCPrvKeyDecrypt"));
+    }
+
+    plain.resize(static_cast<int>(plainLen));
+    return Result<QByteArray>::ok(plain);
 }
 
 /**
@@ -1762,34 +2209,6 @@ Result<QByteArray> SkfPlugin::generateCsr(const QString& devName, const QString&
 
 //=== 证书管理 ===
 
-Result<void> SkfPlugin::importCert(const QString& devName, const QString& appName, const QString& containerName,
-                                    const QByteArray& certData, bool isSignCert) {
-    QMutexLocker locker(&mutex_);
-
-    auto containerResult = openContainerHandle(devName, appName, containerName);
-    if (containerResult.isErr()) {
-        return Result<void>::err(containerResult.error());
-    }
-
-    if (!lib_->ImportCertificate) {
-        closeContainerHandle(devName, appName, containerName);
-        return Result<void>::err(
-            Error(Error::PluginLoadFailed, "SKF_ImportCertificate 函数不可用", "SkfPlugin::importCert"));
-    }
-
-    skf::ULONG ret = lib_->ImportCertificate(
-        containerResult.value(), isSignCert ? 1 : 0,
-        const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(certData.constData())),
-        static_cast<skf::ULONG>(certData.size()));
-    closeContainerHandle(devName, appName, containerName);
-
-    if (ret != skf::SAR_OK) {
-        return Result<void>::err(Error::fromSkf(ret, "SKF_ImportCertificate"));
-    }
-
-    return Result<void>::ok();
-}
-
 /**
  * @brief 将 GMT-0009 ASN.1 格式的 SM2 加密密钥转换为 GMT-0016 ENVELOPEDKEYBLOB 二进制格式
  *
@@ -1948,8 +2367,8 @@ static Result<QByteArray> parseGmt0009ToEnvelopedKeyBlob(const QByteArray& keyDa
 }
 
 Result<void> SkfPlugin::importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
-                                       const QByteArray& sigCert, const QByteArray& encCert,
-                                       const QByteArray& encPrivate, bool nonGM) {
+                                      const QByteArray& sigCert, const QByteArray& encCert,
+                                      const QByteArray& encPrivate, bool nonGM) {
     QMutexLocker locker(&mutex_);
 
     qDebug() << "[importKeyCert] devName:" << devName << "appName:" << appName
@@ -2005,6 +2424,8 @@ Result<void> SkfPlugin::importKeyCert(const QString& devName, const QString& app
         }
     }
     qDebug() << "[importKeyCert] final nonGM:" << nonGM;
+    const bool importedSignCert = !sigCert.isEmpty();
+    const bool importedEncCert = !encCert.isEmpty();
 
     // === 导入签名证书 ===
     if (!sigCert.isEmpty()) {
@@ -2143,6 +2564,67 @@ Result<void> SkfPlugin::importKeyCert(const QString& devName, const QString& app
     }
 
     closeContainerHandle(devName, appName, containerName);
+
+    auto buildPostImportError = [](const QString& stage, const Error& cause) {
+        return Error(cause.code(),
+                     QString("导入已执行，但%1失败：%2").arg(stage, cause.friendlyMessage()),
+                     "SkfPlugin::importKeyCert");
+    };
+
+    // 这里调签名程序会崩溃，找不到原因
+    if (importedSignCert) {
+        const QByteArray payload("wekey-import-cert-sign-check");
+        auto signResult = sign(devName, appName, containerName, payload);
+        if (signResult.isErr()) {
+            return Result<void>::err(buildPostImportError("签名验签校验", signResult.error()));
+        }
+
+        auto verifyResult = verify(devName, appName, containerName, payload, signResult.value());
+        if (verifyResult.isErr()) {
+            return Result<void>::err(buildPostImportError("签名验签校验", verifyResult.error()));
+        }
+        if (!verifyResult.value()) {
+            return Result<void>::err(
+                Error(Error::Fail, "导入已执行，但签名验签校验失败：签名无效",
+                      "SkfPlugin::importKeyCert"));
+        }
+    }
+
+    if (importedEncCert) {
+        const QString plainText = QStringLiteral("wekey-import-cert-enc-check");
+        if (nonGM) {
+            auto encryptResult = rsaEncrypt(devName, appName, containerName, false, plainText);
+            if (encryptResult.isErr()) {
+                return Result<void>::err(buildPostImportError("加密解密校验", encryptResult.error()));
+            }
+            auto decryptResult = rsaDecrypt(devName, appName, containerName, false,
+                                            encryptResult.value());
+            if (decryptResult.isErr()) {
+                return Result<void>::err(buildPostImportError("加密解密校验", decryptResult.error()));
+            }
+            if (decryptResult.value() != plainText) {
+                return Result<void>::err(
+                    Error(Error::Fail, "导入已执行，但加密解密校验失败：解密结果与原文不一致",
+                          "SkfPlugin::importKeyCert"));
+            }
+        } else {
+            auto encryptResult = sm2Encrypt(devName, appName, containerName, plainText);
+            if (encryptResult.isErr()) {
+                return Result<void>::err(buildPostImportError("加密解密校验", encryptResult.error()));
+            }
+            auto decryptResult = sm2Decrypt(devName, appName, containerName,
+                                            encryptResult.value());
+            if (decryptResult.isErr()) {
+                return Result<void>::err(buildPostImportError("加密解密校验", decryptResult.error()));
+            }
+            if (decryptResult.value() != plainText) {
+                return Result<void>::err(
+                    Error(Error::Fail, "导入已执行，但加密解密校验失败：解密结果与原文不一致",
+                          "SkfPlugin::importKeyCert"));
+            }
+        }
+    }
+
     return Result<void>::ok();
 }
 
@@ -2454,6 +2936,12 @@ Result<QByteArray> SkfPlugin::sign(const QString& devName, const QString& appNam
 Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, const QString& containerName,
                                 const QByteArray& data, const QByteArray& signature) {
     QMutexLocker locker(&mutex_);
+    const bool hasActiveSession = hasActiveDeviceSessionLocked(devName);
+    const auto closeVerifyDeviceIfNeeded = [&]() {
+        if (!hasActiveSession) {
+            closeDevice(devName);
+        }
+    };
 
     qDebug() << "[verify] devName:" << devName << "appName:" << appName
              << "containerName:" << containerName
@@ -2495,7 +2983,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
         // === RSA 验签：导出公钥 + SHA-256 DigestInfo + RSAVerify ===
         if (!lib_->RSAVerify) {
             closeContainerHandle(devName, appName, containerName);
-            closeDevice(devName);
+            closeVerifyDeviceIfNeeded();
             return Result<bool>::err(
                 Error(Error::PluginLoadFailed, "SKF_RSAVerify 函数不可用", "SkfPlugin::verify"));
         }
@@ -2503,7 +2991,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
         // 步骤1：导出签名公钥（与 sign 中 RSASignData 使用同一容器密钥对）
         if (!lib_->ExportPublicKey) {
             closeContainerHandle(devName, appName, containerName);
-            closeDevice(devName);
+            closeVerifyDeviceIfNeeded();
             return Result<bool>::err(
                 Error(Error::PluginLoadFailed, "SKF_ExportPublicKey 函数不可用", "SkfPlugin::verify"));
         }
@@ -2514,7 +3002,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
             reinterpret_cast<skf::BYTE*>(&rsaPubKey), &rsaPubKeyLen);
         closeContainerHandle(devName, appName, containerName);
         if (ret != skf::SAR_OK) {
-            closeDevice(devName);
+            closeVerifyDeviceIfNeeded();
             qWarning() << "[verify] RSA ExportPublicKey 失败, ret:" << Qt::hex << ret;
             return Result<bool>::err(Error::fromSkf(ret, "SKF_ExportPublicKey"));
         }
@@ -2522,7 +3010,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
 
         // 步骤2：SHA-256 哈希（与 sign 完全一致：不需要公钥和 ID）
         if (!lib_->DigestInit || !lib_->Digest) {
-            closeDevice(devName);
+            closeVerifyDeviceIfNeeded();
             return Result<bool>::err(
                 Error(Error::PluginLoadFailed, "SKF_DigestInit/Digest 函数不可用", "SkfPlugin::verify"));
         }
@@ -2533,7 +3021,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
             nullptr,   // RSA 不需要 ID
             0, &hHash);
         if (ret != skf::SAR_OK || !hHash) {
-            closeDevice(devName);
+            closeVerifyDeviceIfNeeded();
             qWarning() << "[verify] RSA DigestInit(SHA256) 失败, ret:" << Qt::hex << ret;
             return Result<bool>::err(Error::fromSkf(ret, "SKF_DigestInit(SHA256)"));
         }
@@ -2544,7 +3032,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
             static_cast<skf::ULONG>(data.size()),
             reinterpret_cast<skf::BYTE*>(digest.data()), &digestLen);
         if (ret != skf::SAR_OK) {
-            closeDevice(devName);
+            closeVerifyDeviceIfNeeded();
             qWarning() << "[verify] RSA Digest(SHA256) 失败, ret:" << Qt::hex << ret;
             return Result<bool>::err(Error::fromSkf(ret, "SKF_Digest(SHA256)"));
         }
@@ -2570,7 +3058,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
         skf::ULONG modLen = rsaPubKey.bitLen / 8;
         qDebug() << "[verify] RSA 模长:" << modLen << "签名长度:" << signature.size();
         if (static_cast<skf::ULONG>(signature.size()) != modLen) {
-            closeDevice(devName);
+            closeVerifyDeviceIfNeeded();
             qWarning() << "[verify] RSA 签名长度" << signature.size()
                        << "不等于模长" << modLen;
             return Result<bool>::ok(false);
@@ -2582,7 +3070,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
             static_cast<skf::ULONG>(digestInfo.size()),
             const_cast<skf::BYTE*>(reinterpret_cast<const skf::BYTE*>(signature.constData())),
             static_cast<skf::ULONG>(signature.size()));
-        closeDevice(devName);
+        closeVerifyDeviceIfNeeded();
 
         qDebug() << "[verify] RSAVerify ret:" << Qt::hex << ret
                  << (ret == skf::SAR_OK ? "-> 验签成功" : "-> 验签失败");
@@ -2596,7 +3084,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
     // === SM2 验签 ===
     if (!lib_->ECCVerify) {
         closeContainerHandle(devName, appName, containerName);
-        closeDevice(devName);
+        closeVerifyDeviceIfNeeded();
         return Result<bool>::err(
             Error(Error::PluginLoadFailed, "SKF_ECCVerify 函数不可用", "SkfPlugin::verify"));
     }
@@ -2627,7 +3115,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
         ECDSA_SIG* ecSig = d2i_ECDSA_SIG(nullptr, &p, signature.size());
         if (!ecSig) {
             closeContainerHandle(devName, appName, containerName);
-            closeDevice(devName);
+            closeVerifyDeviceIfNeeded();
             qWarning() << "[verify] DER 签名解码失败, signature(hex):" << signature.toHex();
             return Result<bool>::err(
                 Error(Error::InvalidParam, "签名 DER 解码失败", "SkfPlugin::verify"));
@@ -2646,7 +3134,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
     // 步骤3：计算 SM3 哈希（与 sign 完全一致：含 SM2 预处理，公钥 + ID "1234567812345678"）
     if (!lib_->DigestInit || !lib_->Digest) {
         closeContainerHandle(devName, appName, containerName);
-        closeDevice(devName);
+        closeVerifyDeviceIfNeeded();
         return Result<bool>::err(
             Error(Error::PluginLoadFailed, "SKF_DigestInit/Digest 函数不可用", "SkfPlugin::verify"));
     }
@@ -2660,7 +3148,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
         idLen, &hHash);
     if (ret != skf::SAR_OK || !hHash) {
         closeContainerHandle(devName, appName, containerName);
-        closeDevice(devName);
+        closeVerifyDeviceIfNeeded();
         qWarning() << "[verify] DigestInit(SM3) 失败, ret:" << Qt::hex << ret;
         return Result<bool>::err(Error::fromSkf(ret, "SKF_DigestInit(SM3)"));
     }
@@ -2672,7 +3160,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
         reinterpret_cast<skf::BYTE*>(digest.data()), &digestLen);
     if (ret != skf::SAR_OK) {
         closeContainerHandle(devName, appName, containerName);
-        closeDevice(devName);
+        closeVerifyDeviceIfNeeded();
         qWarning() << "[verify] Digest(SM3) 失败, ret:" << Qt::hex << ret;
         return Result<bool>::err(Error::fromSkf(ret, "SKF_Digest(SM3)"));
     }
@@ -2686,7 +3174,7 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
         &sigBlob);
 
     closeContainerHandle(devName, appName, containerName);
-    closeDevice(devName);
+    closeVerifyDeviceIfNeeded();
 
     qDebug() << "[verify] ECCVerify ret:" << Qt::hex << ret
              << (ret == skf::SAR_OK ? "-> 验签成功" : "-> 验签失败");
@@ -2696,6 +3184,473 @@ Result<bool> SkfPlugin::verify(const QString& devName, const QString& appName, c
     }
 
     return Result<bool>::ok(true);
+}
+
+Result<QString> SkfPlugin::rsaEncrypt(const QString& devName, const QString& appName,
+                                      const QString& containerName, bool useSignKey,
+                                      const QString& plainText) {
+    QMutexLocker locker(&mutex_);
+    const QByteArray plainBytes = plainText.toUtf8();
+    qInfo() << "[rsaEncrypt] start"
+            << "devName:" << devName
+            << "appName:" << appName
+            << "containerName:" << containerName
+            << "keyType:" << (useSignKey ? "sign" : "enc")
+            << "plainBytes:" << plainBytes.size();
+
+    // 与 sign / generateCsr / importKeyCert 保持一致：
+    // 私钥相关操作前必须先确认应用处于“已登录 + 本次会话再次 VerifyPIN 成功”的状态。
+    const QString loginKey = devName + "/" + appName;
+    if (!loginCache_.contains(loginKey)) {
+        qWarning() << "[rsaEncrypt] 应用未登录, devName:" << devName << "appName:" << appName;
+        return Result<QString>::err(
+            Error(Error::NotLoggedIn, "应用未登录，请先登录", "SkfPlugin::rsaEncrypt"));
+    }
+    auto appResult = openAppHandle(devName, appName);
+    if (appResult.isErr()) {
+        qWarning() << "[rsaEncrypt] 打开应用失败:" << appResult.error().message();
+        return Result<QString>::err(appResult.error());
+    }
+    if (!lib_ || !lib_->VerifyPIN) {
+        closeAppHandle(devName, appName);
+        return Result<QString>::err(
+            Error(Error::PluginLoadFailed, "SKF_VerifyPIN 函数不可用", "SkfPlugin::rsaEncrypt"));
+    }
+    const LoginInfo& cached = loginCache_[loginKey];
+    const skf::ULONG pinType = (cached.role.toLower() == "admin") ? 0 : 1;
+    QByteArray pinBytes = cached.pin.toLocal8Bit();
+    skf::ULONG retryCount = 0;
+    skf::ULONG verifyRet = lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+    if (verifyRet != skf::SAR_OK) {
+        qWarning() << "[rsaEncrypt] VerifyPIN 失败, ret:" << QString::number(verifyRet, 16);
+        closeAppHandle(devName, appName);
+        return Result<QString>::err(Error::fromSkf(verifyRet, "SKF_VerifyPIN"));
+    }
+    qDebug() << "[rsaEncrypt] VerifyPIN 成功, role:" << cached.role;
+
+    auto containerResult = openContainerHandle(devName, appName, containerName);
+    if (containerResult.isErr()) {
+        qWarning() << "[rsaEncrypt] 打开容器失败"
+                   << "devName:" << devName
+                   << "appName:" << appName
+                   << "containerName:" << containerName
+                   << "error:" << containerResult.error().toString(true);
+        return Result<QString>::err(containerResult.error());
+    }
+
+    if (!lib_ || !lib_->GetContainerType || !lib_->ExportPublicKey) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::PluginLoadFailed, "加解密测试所需 SKF 函数不可用",
+                  "SkfPlugin::rsaEncrypt"));
+    }
+
+    skf::ULONG containerType = 0;
+    skf::ULONG ret = lib_->GetContainerType(containerResult.value(), &containerType);
+    if (ret != skf::SAR_OK) {
+        closeContainerHandle(devName, appName, containerName);
+        qWarning() << "[rsaEncrypt] 获取容器类型失败"
+                   << "containerName:" << containerName
+                   << "ret:" << Qt::hex << ret;
+        return Result<QString>::err(Error::fromSkf(ret, "SKF_GetContainerType"));
+    }
+    if (containerType != 1) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::InvalidParam, "当前容器不是 RSA 容器", "SkfPlugin::rsaEncrypt"));
+    }
+
+    skf::RSAPUBLICKEYBLOB rsaPubKey;
+    std::memset(&rsaPubKey, 0, sizeof(rsaPubKey));
+    skf::ULONG rsaPubKeyLen = sizeof(rsaPubKey);
+    ret = lib_->ExportPublicKey(containerResult.value(), useSignKey ? true : false,
+                                reinterpret_cast<skf::BYTE*>(&rsaPubKey), &rsaPubKeyLen);
+    if (ret != skf::SAR_OK) {
+        closeContainerHandle(devName, appName, containerName);
+        qWarning() << "[rsaEncrypt] 导出 RSA 公钥失败"
+                   << "containerName:" << containerName
+                   << "keyType:" << (useSignKey ? "sign" : "enc")
+                   << "ret:" << Qt::hex << ret;
+        return Result<QString>::err(Error::fromSkf(ret, "SKF_ExportPublicKey"));
+    }
+    qDebug() << "[rsaEncrypt] RSA 公钥导出成功"
+             << "containerName:" << containerName
+             << "bitLen:" << rsaPubKey.bitLen;
+
+    int modulusBytes = static_cast<int>(rsaPubKey.bitLen / 8);
+    int maxPlainBytes = modulusBytes - 11;
+    if (maxPlainBytes <= 0 || plainBytes.size() > maxPlainBytes) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::InvalidParam,
+                  QString("RSA 明文过长，当前密钥最多支持 %1 字节").arg(std::max(maxPlainBytes, 0)),
+                  "SkfPlugin::rsaEncrypt"));
+    }
+
+    EvpPKeyGuard pkeyGuard;
+    pkeyGuard.pkey = createRsaEvpPKey(rsaPubKey);
+    if (!pkeyGuard.pkey) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::Fail,
+                  QString("RSA 公钥转换失败: %1").arg(collectOpenSslErrors()),
+                  "SkfPlugin::rsaEncrypt"));
+    }
+
+    auto encryptedResult = rsaPublicEncryptPkcs1(pkeyGuard.pkey, plainBytes);
+    if (encryptedResult.isErr()) {
+        closeContainerHandle(devName, appName, containerName);
+        qWarning() << "[rsaEncrypt] RSA 公钥加密失败"
+                   << "containerName:" << containerName
+                   << "keyType:" << (useSignKey ? "sign" : "enc")
+                   << "error:" << encryptedResult.error().toString(true);
+        return Result<QString>::err(encryptedResult.error());
+    }
+    qDebug() << "[rsaEncrypt] RSA 公钥加密完成"
+             << "containerName:" << containerName
+             << "cipherBytes:" << encryptedResult.value().size();
+    closeContainerHandle(devName, appName, containerName);
+
+    const QString encryptedBase64 = QString::fromLatin1(encryptedResult.value().toBase64());
+    qInfo() << "[rsaEncrypt] success"
+            << "containerName:" << containerName
+            << "keyType:" << (useSignKey ? "sign" : "enc")
+            << "cipherChars:" << encryptedBase64.size();
+    return Result<QString>::ok(encryptedBase64);
+}
+
+Result<QString> SkfPlugin::rsaDecrypt(const QString& devName, const QString& appName,
+                                      const QString& containerName, bool useSignKey,
+                                      const QString& encryptedData) {
+    QMutexLocker locker(&mutex_);
+    qInfo() << "[rsaDecrypt] start"
+            << "devName:" << devName
+            << "appName:" << appName
+            << "containerName:" << containerName
+            << "keyType:" << (useSignKey ? "sign" : "enc")
+            << "cipherChars:" << encryptedData.size();
+
+    const QString loginKey = devName + "/" + appName;
+    if (!loginCache_.contains(loginKey)) {
+        qWarning() << "[rsaDecrypt] 应用未登录, devName:" << devName << "appName:" << appName;
+        return Result<QString>::err(
+            Error(Error::NotLoggedIn, "应用未登录，请先登录", "SkfPlugin::rsaDecrypt"));
+    }
+    auto appResult = openAppHandle(devName, appName);
+    if (appResult.isErr()) {
+        qWarning() << "[rsaDecrypt] 打开应用失败:" << appResult.error().message();
+        return Result<QString>::err(appResult.error());
+    }
+    if (!lib_ || !lib_->VerifyPIN) {
+        closeAppHandle(devName, appName);
+        return Result<QString>::err(
+            Error(Error::PluginLoadFailed, "SKF_VerifyPIN 函数不可用", "SkfPlugin::rsaDecrypt"));
+    }
+    const LoginInfo& cached = loginCache_[loginKey];
+    const skf::ULONG pinType = (cached.role.toLower() == "admin") ? 0 : 1;
+    QByteArray pinBytes = cached.pin.toLocal8Bit();
+    skf::ULONG retryCount = 0;
+    skf::ULONG verifyRet = lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+    if (verifyRet != skf::SAR_OK) {
+        qWarning() << "[rsaDecrypt] VerifyPIN 失败, ret:" << QString::number(verifyRet, 16);
+        closeAppHandle(devName, appName);
+        return Result<QString>::err(Error::fromSkf(verifyRet, "SKF_VerifyPIN"));
+    }
+
+    auto containerResult = openContainerHandle(devName, appName, containerName);
+    if (containerResult.isErr()) {
+        qWarning() << "[rsaDecrypt] 打开容器失败"
+                   << "devName:" << devName
+                   << "appName:" << appName
+                   << "containerName:" << containerName
+                   << "error:" << containerResult.error().toString(true);
+        return Result<QString>::err(containerResult.error());
+    }
+
+    if (!lib_ || !lib_->GetContainerType) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::PluginLoadFailed, "SKF_GetContainerType 函数不可用",
+                  "SkfPlugin::rsaDecrypt"));
+    }
+
+    skf::ULONG containerType = 0;
+    skf::ULONG ret = lib_->GetContainerType(containerResult.value(), &containerType);
+    if (ret != skf::SAR_OK) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(Error::fromSkf(ret, "SKF_GetContainerType"));
+    }
+    if (containerType != 1) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::InvalidParam, "当前容器不是 RSA 容器", "SkfPlugin::rsaDecrypt"));
+    }
+
+    const QByteArray encryptedBytes = QByteArray::fromBase64(encryptedData.trimmed().toLatin1());
+    if (encryptedBytes.isEmpty()) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::InvalidParam, "RSA 密文不是有效的 Base64", "SkfPlugin::rsaDecrypt"));
+    }
+
+    auto decryptedResult = rsaPrivateDecryptWithSkf(
+        lib_.get(), containerResult.value(), useSignKey, encryptedBytes);
+    closeContainerHandle(devName, appName, containerName);
+    if (decryptedResult.isErr()) {
+        qWarning() << "[rsaDecrypt] RSA 私钥解密失败"
+                   << "containerName:" << containerName
+                   << "keyType:" << (useSignKey ? "sign" : "enc")
+                   << "error:" << decryptedResult.error().toString(true);
+        return Result<QString>::err(decryptedResult.error());
+    }
+
+    const QString decryptedText = QString::fromUtf8(decryptedResult.value());
+    qInfo() << "[rsaDecrypt] success"
+            << "containerName:" << containerName
+            << "keyType:" << (useSignKey ? "sign" : "enc")
+            << "plainChars:" << decryptedText.size();
+    return Result<QString>::ok(decryptedText);
+}
+
+Result<QString> SkfPlugin::sm2Encrypt(const QString& devName, const QString& appName,
+                                      const QString& containerName,
+                                      const QString& plainText) {
+    QMutexLocker locker(&mutex_);
+    const QByteArray plainBytes = plainText.toUtf8();
+    qInfo() << "[sm2Encrypt] start"
+            << "devName:" << devName
+            << "appName:" << appName
+            << "containerName:" << containerName
+            << "keyType: enc"
+            << "plainBytes:" << plainBytes.size();
+
+    const QString loginKey = devName + "/" + appName;
+    if (!loginCache_.contains(loginKey)) {
+        qWarning() << "[sm2Encrypt] 应用未登录, devName:" << devName << "appName:" << appName;
+        return Result<QString>::err(
+            Error(Error::NotLoggedIn, "应用未登录，请先登录", "SkfPlugin::sm2Encrypt"));
+    }
+    auto appResult = openAppHandle(devName, appName);
+    if (appResult.isErr()) {
+        qWarning() << "[sm2Encrypt] 打开应用失败:" << appResult.error().message();
+        return Result<QString>::err(appResult.error());
+    }
+    if (!lib_ || !lib_->VerifyPIN) {
+        closeAppHandle(devName, appName);
+        return Result<QString>::err(
+            Error(Error::PluginLoadFailed, "SKF_VerifyPIN 函数不可用", "SkfPlugin::sm2Encrypt"));
+    }
+    const LoginInfo& cached = loginCache_[loginKey];
+    const skf::ULONG pinType = (cached.role.toLower() == "admin") ? 0 : 1;
+    QByteArray pinBytes = cached.pin.toLocal8Bit();
+    skf::ULONG retryCount = 0;
+    skf::ULONG verifyRet = lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+    if (verifyRet != skf::SAR_OK) {
+        qWarning() << "[sm2Encrypt] VerifyPIN 失败, ret:" << QString::number(verifyRet, 16);
+        closeAppHandle(devName, appName);
+        return Result<QString>::err(Error::fromSkf(verifyRet, "SKF_VerifyPIN"));
+    }
+
+    auto containerResult = openContainerHandle(devName, appName, containerName);
+    if (containerResult.isErr()) {
+        qWarning() << "[sm2Encrypt] 打开容器失败"
+                   << "devName:" << devName
+                   << "appName:" << appName
+                   << "containerName:" << containerName
+                   << "error:" << containerResult.error().toString(true);
+        return Result<QString>::err(containerResult.error());
+    }
+
+    if (!lib_ || !lib_->GetContainerType || !lib_->ExportPublicKey) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::PluginLoadFailed, "加解密测试所需 SKF 函数不可用",
+                  "SkfPlugin::sm2Encrypt"));
+    }
+
+    skf::ULONG containerType = 0;
+    skf::ULONG ret = lib_->GetContainerType(containerResult.value(), &containerType);
+    if (ret != skf::SAR_OK) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(Error::fromSkf(ret, "SKF_GetContainerType"));
+    }
+    if (containerType != 2) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::InvalidParam, "当前容器不是 SM2 容器", "SkfPlugin::sm2Encrypt"));
+    }
+
+    skf::ECCPUBLICKEYBLOB eccPubKey;
+    std::memset(&eccPubKey, 0, sizeof(eccPubKey));
+    skf::ULONG eccPubKeyLen = sizeof(eccPubKey);
+    ret = lib_->ExportPublicKey(containerResult.value(), false,
+                                reinterpret_cast<skf::BYTE*>(&eccPubKey), &eccPubKeyLen);
+    if (ret != skf::SAR_OK) {
+        closeContainerHandle(devName, appName, containerName);
+        qWarning() << "[sm2Encrypt] 导出 SM2 公钥失败"
+                   << "containerName:" << containerName
+                   << "ret:" << Qt::hex << ret;
+        return Result<QString>::err(Error::fromSkf(ret, "SKF_ExportPublicKey"));
+    }
+
+    EvpPKeyGuard pkeyGuard;
+    pkeyGuard.pkey = createSm2EvpPKey(eccPubKey);
+    if (!pkeyGuard.pkey) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::Fail,
+                  QString("SM2 公钥转换失败: %1").arg(collectOpenSslErrors()),
+                  "SkfPlugin::sm2Encrypt"));
+    }
+
+    auto encryptedResult = sm2PublicEncrypt(pkeyGuard.pkey, plainBytes);
+    if (encryptedResult.isErr()) {
+        closeContainerHandle(devName, appName, containerName);
+        qWarning() << "[sm2Encrypt] SM2 公钥加密失败"
+                   << "containerName:" << containerName
+                   << "error:" << encryptedResult.error().toString(true);
+        return Result<QString>::err(encryptedResult.error());
+    }
+    closeContainerHandle(devName, appName, containerName);
+
+    const QString encryptedBase64 = QString::fromLatin1(encryptedResult.value().toBase64());
+    qInfo() << "[sm2Encrypt] success"
+            << "containerName:" << containerName
+            << "cipherChars:" << encryptedBase64.size();
+    return Result<QString>::ok(encryptedBase64);
+}
+
+Result<QString> SkfPlugin::sm2Decrypt(const QString& devName, const QString& appName,
+                                      const QString& containerName,
+                                      const QString& encryptedData) {
+    QMutexLocker locker(&mutex_);
+    qInfo() << "[sm2Decrypt] start"
+            << "devName:" << devName
+            << "appName:" << appName
+            << "containerName:" << containerName
+            << "keyType: enc"
+            << "cipherChars:" << encryptedData.size();
+
+    const QString loginKey = devName + "/" + appName;
+    if (!loginCache_.contains(loginKey)) {
+        qWarning() << "[sm2Decrypt] 应用未登录, devName:" << devName << "appName:" << appName;
+        return Result<QString>::err(
+            Error(Error::NotLoggedIn, "应用未登录，请先登录", "SkfPlugin::sm2Decrypt"));
+    }
+    auto appResult = openAppHandle(devName, appName);
+    if (appResult.isErr()) {
+        qWarning() << "[sm2Decrypt] 打开应用失败:" << appResult.error().message();
+        return Result<QString>::err(appResult.error());
+    }
+    if (!lib_ || !lib_->VerifyPIN) {
+        closeAppHandle(devName, appName);
+        return Result<QString>::err(
+            Error(Error::PluginLoadFailed, "SKF_VerifyPIN 函数不可用", "SkfPlugin::sm2Decrypt"));
+    }
+    const LoginInfo& cached = loginCache_[loginKey];
+    const skf::ULONG pinType = (cached.role.toLower() == "admin") ? 0 : 1;
+    QByteArray pinBytes = cached.pin.toLocal8Bit();
+    skf::ULONG retryCount = 0;
+    skf::ULONG verifyRet = lib_->VerifyPIN(appResult.value(), pinType, pinBytes.constData(), &retryCount);
+    if (verifyRet != skf::SAR_OK) {
+        qWarning() << "[sm2Decrypt] VerifyPIN 失败, ret:" << QString::number(verifyRet, 16);
+        closeAppHandle(devName, appName);
+        return Result<QString>::err(Error::fromSkf(verifyRet, "SKF_VerifyPIN"));
+    }
+
+    auto containerResult = openContainerHandle(devName, appName, containerName);
+    if (containerResult.isErr()) {
+        qWarning() << "[sm2Decrypt] 打开容器失败"
+                   << "devName:" << devName
+                   << "appName:" << appName
+                   << "containerName:" << containerName
+                   << "error:" << containerResult.error().toString(true);
+        return Result<QString>::err(containerResult.error());
+    }
+
+    if (!lib_ || !lib_->GetContainerType) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::PluginLoadFailed, "SKF_GetContainerType 函数不可用",
+                  "SkfPlugin::sm2Decrypt"));
+    }
+
+    skf::ULONG containerType = 0;
+    skf::ULONG ret = lib_->GetContainerType(containerResult.value(), &containerType);
+    if (ret != skf::SAR_OK) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(Error::fromSkf(ret, "SKF_GetContainerType"));
+    }
+    if (containerType != 2) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::InvalidParam, "当前容器不是 SM2 容器", "SkfPlugin::sm2Decrypt"));
+    }
+
+    const QByteArray encryptedBytes = QByteArray::fromBase64(encryptedData.trimmed().toLatin1());
+    if (encryptedBytes.isEmpty()) {
+        closeContainerHandle(devName, appName, containerName);
+        return Result<QString>::err(
+            Error(Error::InvalidParam, "SM2 密文不是有效的 Base64", "SkfPlugin::sm2Decrypt"));
+    }
+
+    auto decryptedResult = sm2PrivateDecryptWithSkf(
+        lib_.get(), containerResult.value(), encryptedBytes);
+    closeContainerHandle(devName, appName, containerName);
+    if (decryptedResult.isErr()) {
+        qWarning() << "[sm2Decrypt] SM2 私钥解密失败"
+                   << "containerName:" << containerName
+                   << "error:" << decryptedResult.error().toString(true);
+        return Result<QString>::err(decryptedResult.error());
+    }
+
+    const QString decryptedText = QString::fromUtf8(decryptedResult.value());
+    qInfo() << "[sm2Decrypt] success"
+            << "containerName:" << containerName
+            << "plainChars:" << decryptedText.size();
+    return Result<QString>::ok(decryptedText);
+}
+
+Result<EncDecTestResult> SkfPlugin::rsaEncDecTest(const QString& devName, const QString& appName,
+                                                  const QString& containerName, bool useSignKey,
+                                                  const QString& plainText) {
+    auto encryptedResult = rsaEncrypt(devName, appName, containerName, useSignKey, plainText);
+    if (encryptedResult.isErr()) {
+        return Result<EncDecTestResult>::err(encryptedResult.error());
+    }
+
+    auto decryptedResult = rsaDecrypt(devName, appName, containerName, useSignKey, encryptedResult.value());
+    if (decryptedResult.isErr()) {
+        return Result<EncDecTestResult>::err(decryptedResult.error());
+    }
+
+    return Result<EncDecTestResult>::ok(EncDecTestResult{
+        plainText,
+        encryptedResult.value(),
+        decryptedResult.value(),
+        plainText == decryptedResult.value()
+    });
+}
+
+Result<EncDecTestResult> SkfPlugin::sm2EncDecTest(const QString& devName, const QString& appName,
+                                                  const QString& containerName,
+                                                  const QString& plainText) {
+    auto encryptedResult = sm2Encrypt(devName, appName, containerName, plainText);
+    if (encryptedResult.isErr()) {
+        return Result<EncDecTestResult>::err(encryptedResult.error());
+    }
+
+    auto decryptedResult = sm2Decrypt(devName, appName, containerName, encryptedResult.value());
+    if (decryptedResult.isErr()) {
+        return Result<EncDecTestResult>::err(decryptedResult.error());
+    }
+
+    return Result<EncDecTestResult>::ok(EncDecTestResult{
+        plainText,
+        encryptedResult.value(),
+        decryptedResult.value(),
+        plainText == decryptedResult.value()
+    });
 }
 
 //=== 文件操作 ===
@@ -2885,13 +3840,17 @@ Result<void> SkfPlugin::deleteFile(const QString& devName, const QString& appNam
 Result<QByteArray> SkfPlugin::generateRandom(const QString& devName, int count) {
     QMutexLocker locker(&mutex_);
 
+    const bool hasActiveSession = hasActiveDeviceSessionLocked(devName);
+
     auto devResult = openDevice(devName);
     if (devResult.isErr()) {
         return Result<QByteArray>::err(devResult.error());
     }
 
     if (!lib_->GenRandom) {
-        closeDevice(devName);
+        if (!hasActiveSession) {
+            closeDevice(devName);
+        }
         return Result<QByteArray>::err(
             Error(Error::PluginLoadFailed, "SKF_GenRandom 函数不可用", "SkfPlugin::generateRandom"));
     }
@@ -2899,7 +3858,9 @@ Result<QByteArray> SkfPlugin::generateRandom(const QString& devName, int count) 
     QByteArray buffer(count, '\0');
     skf::ULONG ret = lib_->GenRandom(devResult.value(), reinterpret_cast<skf::BYTE*>(buffer.data()),
                                       static_cast<skf::ULONG>(count));
-    closeDevice(devName);
+    if (!hasActiveSession) {
+        closeDevice(devName);
+    }
 
     if (ret != skf::SAR_OK) {
         return Result<QByteArray>::err(Error::fromSkf(ret, "SKF_GenRandom"));
@@ -2963,7 +3924,7 @@ Result<SkfPlugin::ParsedCertInfo> SkfPlugin::parseDerCertificate(const QByteArra
         if (bnSn) {
             char* hex = BN_bn2hex(bnSn);
             if (hex) {
-                info.serialNumber = QString::fromLatin1(hex).toLower();
+                info.serialNumber = QString::fromLatin1(hex).toUpper();
                 OPENSSL_free(hex);
             }
             BN_free(bnSn);

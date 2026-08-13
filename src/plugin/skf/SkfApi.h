@@ -315,6 +315,28 @@ using PFN_SKF_ImportRSAKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ULONG ul
 using PFN_SKF_GenRSAKeyPair = ULONG(SKF_API*)(HCONTAINER hContainer, ULONG ulBitsLen, RSAPUBLICKEYBLOB* pBlob);
 
 /**
+ * @brief 使用容器内 RSA 私钥解密
+ * @param hContainer 容器句柄
+ * @param bSignFlag TRUE=签名私钥，FALSE=加密私钥
+ * @param pbInput 待解密密文
+ * @param ulInputLen 密文长度
+ * @param pbOutput 输出缓冲区
+ * @param pulOutputLen 输入：缓冲区大小；输出：实际明文长度
+ */
+using PFN_SKF_RSADecrypt = ULONG(SKF_API*)(HCONTAINER hContainer, BYTE bSignFlag, BYTE* pbInput,
+                                           ULONG ulInputLen, BYTE* pbOutput, PULONG pulOutputLen);
+
+/**
+ * @brief 使用容器内 ECC 私钥解密
+ * @param hContainer 容器句柄
+ * @param pCipherText ECC 密文结构
+ * @param pbData 输出缓冲区
+ * @param pbDataLen 输入：缓冲区大小；输出：实际明文长度
+ */
+using PFN_SKF_ECCPrvKeyDecrypt = ULONG(SKF_API*)(HCONTAINER hContainer, ECCCIPHERBLOB* pCipherText,
+                                                 BYTE* pbData, PULONG pbDataLen);
+
+/**
  * @brief 生成随机数
  * @param hDev 设备句柄
  * @param pbRandom 随机数缓冲区

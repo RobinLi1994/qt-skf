@@ -17,7 +17,7 @@ ContainerService& ContainerService::instance() {
 ContainerService::ContainerService() : QObject(nullptr) {}
 
 Result<QList<ContainerInfo>> ContainerService::enumContainers(const QString& devName, const QString& appName) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<QList<ContainerInfo>>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "ContainerService::enumContainers"));
@@ -27,7 +27,7 @@ Result<QList<ContainerInfo>> ContainerService::enumContainers(const QString& dev
 
 Result<void> ContainerService::createContainer(const QString& devName, const QString& appName,
                                                 const QString& containerName) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "ContainerService::createContainer"));
@@ -37,7 +37,7 @@ Result<void> ContainerService::createContainer(const QString& devName, const QSt
 
 Result<void> ContainerService::deleteContainer(const QString& devName, const QString& appName,
                                                 const QString& containerName) {
-    auto* plugin = PluginManager::instance().activePlugin();
+    auto plugin = PluginManager::instance().activePluginShared();
     if (!plugin) {
         return Result<void>::err(
             Error(Error::NoActiveModule, "驱动模块未激活", "ContainerService::deleteContainer"));

@@ -9,6 +9,7 @@
 
 #include <QMap>
 #include <QObject>
+#include <QReadWriteLock>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -79,6 +80,10 @@ public:
 
     /**
      * @brief 获取当前激活的插件
+     *
+     * 该接口只返回原始指针，不提供生命周期保证。
+     * 若调用方需要跨线程或跨事件循环持有插件对象，必须改用 activePluginShared()。
+     *
      * @return 插件指针（无激活返回 nullptr）
      */
     IDriverPlugin* activePlugin() const;
@@ -128,6 +133,7 @@ private:
         std::shared_ptr<IDriverPlugin> plugin;
     };
 
+    mutable QReadWriteLock mutex_;
     QMap<QString, PluginEntry> plugins_;
     QString activePluginName_;
 };

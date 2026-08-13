@@ -27,8 +27,6 @@ public:
                                        const QString& containerName, const QString& keyType);
     Result<QByteArray> generateCsr(const QString& devName, const QString& appName, const QString& containerName,
                                     const QVariantMap& args);
-    Result<void> importCert(const QString& devName, const QString& appName, const QString& containerName,
-                            const QByteArray& certData, bool isSignCert);
     Result<void> importKeyCert(const QString& devName, const QString& appName, const QString& containerName,
                                const QByteArray& sigCert, const QByteArray& encCert,
                                const QByteArray& encPrivate, bool nonGM);
@@ -40,6 +38,21 @@ public:
                             const QByteArray& data);
     Result<bool> verify(const QString& devName, const QString& appName, const QString& containerName,
                         const QByteArray& data, const QByteArray& signature);
+    Result<EncDecTestResult> rsaEncDecTest(const QString& devName, const QString& appName,
+                                           const QString& containerName, bool useSignKey,
+                                           const QString& plainText);
+    Result<EncDecTestResult> sm2EncDecTest(const QString& devName, const QString& appName,
+                                           const QString& containerName, const QString& plainText);
+    Result<QString> rsaEncrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, bool useSignKey,
+                               const QString& plainText);
+    Result<QString> rsaDecrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, bool useSignKey,
+                               const QString& encryptedData);
+    Result<QString> sm2Encrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, const QString& plainText);
+    Result<QString> sm2Decrypt(const QString& devName, const QString& appName,
+                               const QString& containerName, const QString& encryptedData);
 
 private:
     CertService();
