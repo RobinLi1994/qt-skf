@@ -20,6 +20,7 @@
 #endif
 
 #include <ElaContentDialog.h>
+#include <ElaAppBar.h>
 #include <ElaInteractiveCard.h>
 #include <ElaStatusBar.h>
 #include <ElaText.h>
@@ -43,6 +44,16 @@ MainWindow::MainWindow(QWidget* parent) : ElaWindow(parent) {
     // 基本窗口设置
     setWindowTitle("wekey-skf");
     setWindowIcon(QIcon(":/icons/app.png"));
+    if (auto* appBar = findChild<ElaAppBar*>()) {
+        const auto appBarLabels =
+            appBar->findChildren<QLabel*>(QString(), Qt::FindDirectChildrenOnly);
+        for (auto* label : appBarLabels) {
+            if (label->text().isEmpty()) {
+                label->setPixmap(windowIcon().pixmap(14, 14));
+                break;
+            }
+        }
+    }
     resize(1200, 740);
     setWindowButtonFlag(ElaAppBarType::StayTopButtonHint, false);
     setWindowButtonFlag(ElaAppBarType::ThemeChangeButtonHint, false);
@@ -53,12 +64,14 @@ MainWindow::MainWindow(QWidget* parent) : ElaWindow(parent) {
     setUserInfoCardVisible(true);
     setUserInfoCardTitle("wekey-skf");
     setUserInfoCardSubTitle("SKF 设备管理工具");
-    QPixmap logoPix = QIcon(":/icons/app.png").pixmap(60, 60);
+    constexpr int userCardLogoSize = 44;
+    QPixmap logoPix = QIcon(":/icons/app.png").pixmap(userCardLogoSize, userCardLogoSize);
     if (!logoPix.isNull()) {
         setUserInfoCardPixmap(logoPix);
     }
     // ElaInteractiveCard 默认会把图片裁成圆形；品牌图标自身已有完整轮廓，应按原图展示。
     if (auto* userCard = findChild<ElaInteractiveCard*>()) {
+        userCard->setCardPixmapSize(userCardLogoSize, userCardLogoSize);
         userCard->setCardPixMode(ElaCardPixType::PixMode::Default);
     }
 
