@@ -9,6 +9,22 @@ project(wekey-skf
         LANGUAGES CXX
 )
 
+string(TIMESTAMP APP_COPYRIGHT_YEAR "%Y")
+set(APP_GENERATED_DIR "${CMAKE_BINARY_DIR}/generated")
+file(MAKE_DIRECTORY "${APP_GENERATED_DIR}/common")
+configure_file(
+        "${CMAKE_SOURCE_DIR}/src/common/AppMetadata.h.in"
+        "${APP_GENERATED_DIR}/common/AppMetadata.h"
+        @ONLY
+)
+
+set(APP_ICON_WINDOWS "${CMAKE_SOURCE_DIR}/resources/icons/app.ico")
+configure_file(
+        "${CMAKE_SOURCE_DIR}/resources/app.rc.in"
+        "${APP_GENERATED_DIR}/app.rc"
+        @ONLY
+)
+
 # ==============================================================================
 # C++ 标准设置
 # ==============================================================================
@@ -134,6 +150,7 @@ endif()
 # 全局包含目录
 # ==============================================================================
 include_directories(${CMAKE_SOURCE_DIR}/src)
+include_directories(${APP_GENERATED_DIR})
 
 # ==============================================================================
 # 子目录

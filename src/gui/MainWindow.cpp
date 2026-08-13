@@ -12,6 +12,7 @@
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
+#include <QSizePolicy>
 #include <QtConcurrent>
 
 #ifdef Q_OS_WIN
@@ -19,11 +20,13 @@
 #endif
 
 #include <ElaContentDialog.h>
+#include <ElaInteractiveCard.h>
 #include <ElaStatusBar.h>
 #include <ElaText.h>
 #include <ElaTheme.h>
 
 #include "SystemTray.h"
+#include "common/AppMetadata.h"
 #include "config/Config.h"
 #include "core/device/DeviceService.h"
 #include "log/Logger.h"
@@ -32,12 +35,14 @@
 #include "pages/LogPage.h"
 #include "pages/ModulePage.h"
 #include "plugin/PluginManager.h"
+#include "widgets/ElidedLabel.h"
 
 namespace wekey {
 
 MainWindow::MainWindow(QWidget* parent) : ElaWindow(parent) {
     // 基本窗口设置
     setWindowTitle("wekey-skf");
+    setWindowIcon(QIcon(":/icons/app.png"));
     resize(1200, 740);
     setWindowButtonFlag(ElaAppBarType::StayTopButtonHint, false);
     setWindowButtonFlag(ElaAppBarType::ThemeChangeButtonHint, false);
@@ -52,6 +57,10 @@ MainWindow::MainWindow(QWidget* parent) : ElaWindow(parent) {
     if (!logoPix.isNull()) {
         setUserInfoCardPixmap(logoPix);
     }
+    // ElaInteractiveCard 默认会把图片裁成圆形；品牌图标自身已有完整轮廓，应按原图展示。
+    if (auto* userCard = findChild<ElaInteractiveCard*>()) {
+        userCard->setCardPixMode(ElaCardPixType::PixMode::Default);
+    }
 
     setupNavigation();
 
@@ -59,17 +68,37 @@ MainWindow::MainWindow(QWidget* parent) : ElaWindow(parent) {
     auto* statusBar = new ElaStatusBar(this);
     statusBar->setSizeGripEnabled(false);
     auto* statusWidget = new QWidget(this);
+    statusWidget->setObjectName("statusLeft");
     auto* statusLayout = new QHBoxLayout(statusWidget);
     statusLayout->setContentsMargins(0, 0, 0, 0);
     statusLayout->setSpacing(4);
+    statusLayout->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+    statusWidget->setFixedWidth(160);
     statusText_ = new ElaText("就绪", this);
     statusText_->setTextPixelSize(14);
+    statusText_->setSizePolicy(QSizePolicy::Maximum, QSizePolicy::Preferred);
     statusLayout->addWidget(statusText_);
     statusIcon_ = new QLabel("●", this);
     statusIcon_->setFixedSize(16, 16);
     statusIcon_->setAlignment(Qt::AlignCenter);
     statusLayout->addWidget(statusIcon_);
-    statusBar->addWidget(statusWidget);
+    statusLayout->addStretch();
+    auto* statusBarContent = new QWidget(statusBar);
+    auto* statusBarLayout = new QHBoxLayout(statusBarContent);
+    statusBarLayout->setContentsMargins(0, 0, 0, 0);
+    statusBarLayout->setSpacing(0);
+    statusBarLayout->addWidget(statusWidget);
+    auto* footerText = new ElidedLabel(QString::fromUtf8(appmeta::FOOTER_TEXT), this);
+    footerText->setObjectName("footerText");
+    footerText->setAlignment(Qt::AlignCenter);
+    footerText->setStyleSheet("color: #8c8c8c; font-size: 12px;");
+    footerText->setMaximumWidth(640);
+    statusBarLayout->addWidget(footerText, 1);
+    auto* statusBalance = new QWidget(statusBarContent);
+    statusBalance->setObjectName("statusRightBalance");
+    statusBalance->setFixedWidth(statusWidget->width());
+    statusBarLayout->addWidget(statusBalance);
+    statusBar->addWidget(statusBarContent, 1);
     setStatusBar(statusBar);
 
     // 状态栏设备数同步器：

@@ -23,7 +23,7 @@ target_link_libraries(wekey_app PUBLIC
 # 可执行文件
 if(WIN32)
     # Windows 平台添加资源文件（包含图标）
-    set(APP_RESOURCES ${CMAKE_SOURCE_DIR}/resources/app.rc)
+    set(APP_RESOURCES ${APP_GENERATED_DIR}/app.rc)
     add_executable(wekey-skf
         main.cpp
         ${APP_RESOURCES}
@@ -93,8 +93,14 @@ endif()
 
 # macOS 特定设置
 if(APPLE)
-    set(MACOSX_BUNDLE_ICON_FILE app.icns)
-    set(APP_ICON_MACOS ${CMAKE_SOURCE_DIR}/resources/icons/app.icns)
+    # 使用品牌专属资源名，避免 macOS 按旧 app.icns 文件名继续显示缓存图标。
+    set(MACOSX_BUNDLE_ICON_FILE trustasia-app.icns)
+    set(APP_ICON_MACOS ${CMAKE_CURRENT_BINARY_DIR}/${MACOSX_BUNDLE_ICON_FILE})
+    configure_file(
+        ${CMAKE_SOURCE_DIR}/resources/icons/app.icns
+        ${APP_ICON_MACOS}
+        COPYONLY
+    )
     set_source_files_properties(${APP_ICON_MACOS} PROPERTIES
         MACOSX_PACKAGE_LOCATION "Resources"
     )

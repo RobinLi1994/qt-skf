@@ -8,10 +8,11 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
-SVG_FILE="${PROJECT_ROOT}/resources/icons/logo.svg"
+SVG_FILE="${PROJECT_ROOT}/resources/icons/trustasia-logo-official.svg"
 ICONS_DIR="${PROJECT_ROOT}/resources/icons"
+APP_SVG_FILE="${ICONS_DIR}/.trustasia-app-icon.svg"
 
-echo "==> Generating application icons from logo.svg"
+echo "==> Generating application icons from the official TrustAsia logo"
 
 if [ ! -f "${SVG_FILE}" ]; then
     echo "ERROR: ${SVG_FILE} not found"
@@ -23,6 +24,9 @@ if ! command -v rsvg-convert &>/dev/null; then
     echo "Please install: brew install librsvg"
     exit 1
 fi
+
+# 官网红色原稿保留不动；桌面应用使用更贴合当前中性界面的深灰蓝派生色。
+sed 's/#C6272A/#3F4A56/g' "${SVG_FILE}" > "${APP_SVG_FILE}"
 
 # ==============================================================================
 # 1. 生成 macOS .icns 文件
@@ -39,16 +43,18 @@ SIZES=(16 32 64 128 256 512 1024)
 
 for SIZE in "${SIZES[@]}"; do
     echo "  ${SIZE}x${SIZE}..."
-    rsvg-convert -w ${SIZE} -h ${SIZE} "${SVG_FILE}" -o "${ICONSET_DIR}/icon_${SIZE}x${SIZE}.png"
-    
-    if [ ${SIZE} -ne 1024 ]; then
-        SIZE_2X=$((SIZE * 2))
-        echo "  ${SIZE}x${SIZE}@2x..."
-        rsvg-convert -w ${SIZE_2X} -h ${SIZE_2X} "${SVG_FILE}" -o "${ICONSET_DIR}/icon_${SIZE}x${SIZE}@2x.png"
-    fi
+    rsvg-convert -w ${SIZE} -h ${SIZE} "${APP_SVG_FILE}" \
+        -o "${ICONSET_DIR}/icon_${SIZE}x${SIZE}.png"
 done
 
-iconutil -c icns "${ICONSET_DIR}" -o "${ICNS_FILE}"
+python3 "${SCRIPT_DIR}/png_to_icns.py" "${ICNS_FILE}" \
+    16="${ICONSET_DIR}/icon_16x16.png" \
+    32="${ICONSET_DIR}/icon_32x32.png" \
+    64="${ICONSET_DIR}/icon_64x64.png" \
+    128="${ICONSET_DIR}/icon_128x128.png" \
+    256="${ICONSET_DIR}/icon_256x256.png" \
+    512="${ICONSET_DIR}/icon_512x512.png" \
+    1024="${ICONSET_DIR}/icon_1024x1024.png"
 rm -rf "${ICONSET_DIR}"
 echo "✓ Generated: ${ICNS_FILE}"
 ls -lh "${ICNS_FILE}"
@@ -68,12 +74,12 @@ WIN_SIZES=(16 32 48 64 128 256)
 
 for SIZE in "${WIN_SIZES[@]}"; do
     echo "  ${SIZE}x${SIZE}..."
-    rsvg-convert -w ${SIZE} -h ${SIZE} "${SVG_FILE}" -o "${TEMP_DIR}/icon_${SIZE}.png"
+    rsvg-convert -w ${SIZE} -h ${SIZE} "${APP_SVG_FILE}" -o "${TEMP_DIR}/icon_${SIZE}.png"
 done
 
 if command -v magick &>/dev/null; then
     # 使用 ImageMagick 合并为 .ico
-    magick convert "${TEMP_DIR}"/icon_*.png "${ICO_FILE}"
+    magick "${TEMP_DIR}"/icon_*.png "${ICO_FILE}"
     echo "✓ Generated: ${ICO_FILE}"
     ls -lh "${ICO_FILE}"
 elif command -v convert &>/dev/null; then
@@ -99,14 +105,15 @@ PNG_SIZES=(16 24 32 48 64 128 256 512)
 
 for SIZE in "${PNG_SIZES[@]}"; do
     PNG_FILE="${ICONS_DIR}/app_${SIZE}.png"
-    rsvg-convert -w ${SIZE} -h ${SIZE} "${SVG_FILE}" -o "${PNG_FILE}"
+    rsvg-convert -w ${SIZE} -h ${SIZE} "${APP_SVG_FILE}" -o "${PNG_FILE}"
     echo "  ${SIZE}x${SIZE} -> app_${SIZE}.png"
 done
 
 # 主图标（512x512）
 MAIN_PNG="${ICONS_DIR}/app.png"
-rsvg-convert -w 512 -h 512 "${SVG_FILE}" -o "${MAIN_PNG}"
+rsvg-convert -w 512 -h 512 "${APP_SVG_FILE}" -o "${MAIN_PNG}"
 echo "✓ Generated: ${MAIN_PNG}"
+rm -f "${APP_SVG_FILE}"
 
 echo ""
 echo "==> All icons generated successfully!"

@@ -5,6 +5,7 @@
 add_library(wekey_gui STATIC
     MainWindow.cpp
     SystemTray.cpp
+    widgets/ElidedLabel.cpp
     pages/ModulePage.cpp
     pages/DevicePage.cpp
     views/AppListView.cpp
@@ -52,7 +53,7 @@ set_source_files_properties(${ICON_FILE} PROPERTIES
     QT_RESOURCE_ALIAS "icons/app.png"
 )
 
-set(LOGO_FILE ${CMAKE_SOURCE_DIR}/resources/icons/logo.svg)
+set(LOGO_FILE ${CMAKE_SOURCE_DIR}/resources/icons/trustasia-logo-official.svg)
 set_source_files_properties(${LOGO_FILE} PROPERTIES QT_RESOURCE_ALIAS "icons/logo.svg")
 
 set(NAV_MODULE ${CMAKE_SOURCE_DIR}/resources/icons/nav_module.svg)
