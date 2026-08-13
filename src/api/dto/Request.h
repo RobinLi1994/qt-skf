@@ -81,7 +81,6 @@ struct ImportCertRequest {
     QString encCert;             // 加密证书（PEM/Base64）
     QString encPrivate;          // 加密私钥（Base64 编码的原始数据）
     QString label;               // 设备标签（可选）
-    QString keyAlgorithm;        // 密钥算法（可选）
     bool nonGM = false;          // 是否非国密（影响私钥导入方式）
 
     static Result<ImportCertRequest> fromJson(const QJsonObject& json);

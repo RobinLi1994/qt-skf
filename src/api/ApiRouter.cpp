@@ -34,11 +34,13 @@ HttpResponse makeErrorResponse(int statusCode, const QString& statusText, const 
 
 }  // namespace
 
-void ApiRouter::setupRoutes(PublicHandlers* publicHandlers) {
+// publicHandlers 暂未使用：/exit 路由已注释，保留参数以便后续放开
+void ApiRouter::setupRoutes(PublicHandlers* /*publicHandlers*/) {
     // Public
     addRoute(HttpMethod::GET, "/health", PublicHandlers::handleHealth);
-    addRoute(HttpMethod::GET, "/exit",
-             [publicHandlers](const HttpRequest& req) { return publicHandlers->handleExit(req); });
+    // /exit 接口暂不对外开放（无鉴权即可退出程序，存在安全风险），后续需要时再放开
+    // addRoute(HttpMethod::GET, "/exit",
+    //          [publicHandlers](const HttpRequest& req) { return publicHandlers->handleExit(req); });
 
     // Business
     addRoute(HttpMethod::GET, "/api/v1/enum-dev", BusinessHandlers::handleEnumDev);
