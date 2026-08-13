@@ -139,7 +139,6 @@ Result<ImportCertRequest> ImportCertRequest::fromJson(const QJsonObject& json) {
     req.encCert = json["encCert"].toString();
     req.encPrivate = json["encPrivate"].toString();
     req.label = json["label"].toString();
-    req.keyAlgorithm = json["keyAlgorithm"].toString();
     req.nonGM = json["nonGM"].toBool(false);
     return Result<ImportCertRequest>::ok(std::move(req));
 }
