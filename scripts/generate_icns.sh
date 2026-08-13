@@ -17,7 +17,7 @@ if [ ! -f "${SVG_FILE}" ]; then
     exit 1
 fi
 
-sed 's/#C6272A/#3F4A56/g' "${SVG_FILE}" > "${APP_SVG_FILE}"
+cp "${SVG_FILE}" "${APP_SVG_FILE}"
 
 if ! command -v rsvg-convert &>/dev/null; then
     echo "ERROR: rsvg-convert not found"
