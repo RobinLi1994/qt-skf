@@ -49,7 +49,7 @@ public:
      */
     /**
      * @brief 注册所有 API 路由
-     * @param publicHandlers 公共处理器实例（用于 /exit 信号）
+     * @param publicHandlers 公共处理器实例（预留给 /exit 信号；/exit 暂未开放）
      */
     void setupRoutes(PublicHandlers* publicHandlers);
 
